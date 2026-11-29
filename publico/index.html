@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202611281430';</script>
+<script>var CF_VERSION = '202611281630';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -1207,7 +1207,7 @@ const PLANS = {
    que manda el servidor en cuanto alguien entra. */
 function buildSeed(){
   return {v:SEED_V,builtOn:today(),touched:false,
-          members:[],classes:[],bookings:[],blocks:[],meas:[],nutri:[],workouts:[],
+          members:[],classes:[],bookings:[],blocks:[],meas:[],nutri:[],alimentos:[],workouts:[],
           water:{},adh:{},checks:{},news:[],photos:{},notes:[]};
 }
 
@@ -1371,6 +1371,8 @@ function aplicar(p){
     return d;
   });
   db.nutri  = p.dietas||[];
+  /* la lista de alimentos de la consulta, para armar las dietas */
+  db.alimentos = p.alimentos||[];
   db.blocks  = (p.bloqueos||[]).map(b=>({c:b.c,date:b.date,note:b.note||''}));
   db.noRepes = p.noRepes||[];
   db.news   = db.news||[];
@@ -3115,9 +3117,13 @@ V.nutricion=function(u){
     }
   }
   const marcas = esHoy ? checked : {};
-  const totalItems = d ? d.meals.reduce((a,x)=>a+x.items.length,0) : 0;
+  /* lo que hay que marcar ya no es «cada alimento» sino «una de cada
+     grupo»: el plan ofrece opciones y el socio escoge una */
+  const N=window.CFNUT;
+  const totalItems = d ? d.meals.reduce((a,me)=>a+N.porCategoria(me.items).length,0) : 0;
   const doneNow = esHoy ? Object.keys(marcas).filter(k=>marcas[k]).length : 0;
-  const kcalDone = d ? d.meals.reduce((a,me,mi)=>a+me.items.reduce((b,it,ii)=>b+(marcas[mi+'-'+ii]?it.k:0),0),0) : 0;
+  const kcalDone = d ? d.meals.reduce((a,me,mi)=>a+me.items.reduce((b,it,ii)=>
+    b+(marcas[mi+'-'+ii]?(it.a?N.cuenta(it.a,it.g).kcal:(+it.k||0)):0),0),0) : 0;
 
   let h='<div class="stack">';
 
@@ -3157,7 +3163,7 @@ V.nutricion=function(u){
   h+='<div class="stack">'+
     '<div class="sec-h"><div><h3>'+esc(DOWL[selDow])+'</h3>'+
     '<p>'+(esHoy ? doneNow+' de '+totalItems+' alimentos marcados hoy'
-                 : totalItems+' alimentos · misma pauta que '+esc(V.dowLabel(d.dows||[])))+'</p></div>'+
+                 : totalItems+' cosas por elegir · misma pauta que '+esc(V.dowLabel(d.dows||[])))+'</p></div>'+
     '<span class="pill p-n">'+d.meals.length+' comidas</span></div>';
 
   if(!esHoy){
@@ -3167,19 +3173,34 @@ V.nutricion=function(u){
   }
 
   h+='<div class="grid" style="gap:10px">'+d.meals.map((me,mi)=>{
-    const k=me.items.reduce((a,x)=>a+x.k,0);
+    const rg=N.rangoKcal(me.items);
+    const grupos=N.porCategoria(me.items);
     return '<div class="meal"><div class="meal-h"><span class="meal-time">'+esc(me.t)+'</span>'+
-      '<span class="meal-n">'+esc(me.n)+'</span><span class="meal-k">'+k+' kcal</span></div>'+
-      '<div class="meal-b">'+me.items.map((it,ii)=>{
-        const key=mi+'-'+ii, on=!!marcas[key];
-        return '<div class="food">'+
-          (esHoy
-            ? '<button class="chk'+(on?' on':'')+'" data-chk="'+key+'" aria-label="Marcar '+esc(it.f)+'">'+
-              '<svg width="11" height="11" viewBox="0 0 20 20" fill="none"><path d="M4 10.5 8 14.5 16 5.5" stroke="#0A0A0B" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>'
-            : '<span class="chk chk-off" aria-hidden="true"></span>')+
-          '<span class="food-n">'+esc(it.f)+'</span><span class="food-q">'+esc(it.q)+'</span>'+
-          '<span class="food-k">'+it.k+' kcal</span></div>';
-      }).join('')+'</div></div>';
+      '<span class="meal-n">'+esc(me.n)+'</span>'+
+      '<span class="meal-k">'+(rg.lo===rg.hi?rg.lo:rg.lo+'–'+rg.hi)+' kcal</span></div>'+
+      '<div class="meal-b">'+(grupos.length?grupos.map(gr=>
+        '<div style="padding:11px 14px;border-top:1px solid var(--line)">'+
+          '<div class="row btw" style="margin-bottom:7px">'+
+            '<p class="eyebrow" style="margin:0">'+esc(gr.nombre)+'</p>'+
+            (gr.opciones.length>1?'<span class="tiny dim">elige una</span>':'')+'</div>'+
+          gr.opciones.map(o=>{
+            const key=mi+'-'+o.i, on=!!marcas[key];
+            const kc=o.it.a?N.cuenta(o.it.a,o.it.g).kcal:(+o.it.k||0);
+            const al=o.it.a?N.alimento(o.it.a):null;
+            return '<div class="food" style="padding:7px 0;border:0">'+
+              (esHoy
+                ? '<button class="chk'+(on?' on':'')+'" data-chk="'+key+
+                  '" data-grp="'+mi+'-'+esc(gr.cat||'x')+'" aria-label="Elegir '+esc(o.it.f)+'">'+
+                  '<svg width="11" height="11" viewBox="0 0 20 20" fill="none"><path d="M4 10.5 8 14.5 16 5.5" stroke="#0A0A0B" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>'
+                : '<span class="chk chk-off" aria-hidden="true"></span>')+
+              '<span class="food-n">'+esc(o.it.f)+
+                (al&&al.nota?' <span class="dim tiny">· '+esc(al.nota)+'</span>':'')+'</span>'+
+              '<span class="food-q">'+esc(o.it.q||((o.it.g||'')+' g'))+'</span>'+
+              '<span class="food-k">'+kc+' kcal</span></div>';
+          }).join('')+
+        '</div>').join('')
+        :'<div style="padding:14px" class="tiny dim">Esta comida todavía no tiene opciones.</div>')+
+      '</div></div>';
   }).join('')+'</div>';
 
   if(p.note){
@@ -4137,7 +4158,56 @@ function ritmoReal(hist){
   return {kgSem:Math.round(num/den*7*100)/100, tomas:n, dias:Math.round(span)};
 }
 
-window.CFNUT={age,edadM,macros,plan,cuando,ritmoReal,factorAct,RITMO,RITMO_N};
+/* ── la lista de alimentos de la consulta ───────────────────────
+   Angelo marca el alimento y escribe los gramos; las calorías y los
+   macros salen de aquí, para que no tenga que calcular nada a mano. */
+const CATS=[['carbo','Carbohidratos'],['prot','Proteínas'],['grasa','Grasas'],
+            ['fruta','Fruta'],['verdura','Verduras'],['extra','Extras']];
+const catN=k=>(CATS.find(x=>x[0]===k)||[,'Otros'])[1];
+function alimento(id){ return (DBX.db.alimentos||[]).find(x=>x.id===id)||null; }
+function cuenta(id,g){
+  const a=alimento(id); const n=+g||0;
+  if(!a||!n) return {kcal:0,prot:0,carb:0,grasa:0};
+  const f=n/100;
+  return {kcal:Math.round(a.kcal*f), prot:Math.round(a.prot*f*10)/10,
+          carb:Math.round(a.carb*f*10)/10, grasa:Math.round(a.grasa*f*10)/10};
+}
+/* lo que suma una lista de alimentos ya elegidos */
+function suma(items){
+  const t={kcal:0,prot:0,carb:0,grasa:0};
+  (items||[]).forEach(it=>{
+    if(it.a){ const c=cuenta(it.a,it.g); t.kcal+=c.kcal; t.prot+=c.prot; t.carb+=c.carb; t.grasa+=c.grasa; }
+    else t.kcal+=(+it.k||0);     /* planes viejos, escritos a mano */
+  });
+  t.prot=Math.round(t.prot); t.carb=Math.round(t.carb); t.grasa=Math.round(t.grasa);
+  return t;
+}
+/* las opciones de una comida, agrupadas como las escribe Angelo */
+function porCategoria(items){
+  const out=[];
+  CATS.forEach(([k,n])=>{
+    const l=(items||[]).map((it,i)=>({it,i})).filter(x=>x.it.c===k);
+    if(l.length) out.push({cat:k, nombre:n, opciones:l});
+  });
+  const sueltos=(items||[]).map((it,i)=>({it,i})).filter(x=>!x.it.c);
+  if(sueltos.length) out.push({cat:'', nombre:'Alimentos', opciones:sueltos});
+  return out;
+}
+
+/* Como el socio elige UNA opción de cada grupo, una comida no vale un
+   número sino un rango: lo que suma eligiendo las opciones más ligeras y
+   lo que suma eligiendo las más pesadas. A Angelo le sirve para ver si
+   sus opciones están parejas o si una se le disparó. */
+function rangoKcal(items){
+  let lo=0, hi=0;
+  porCategoria(items).forEach(gr=>{
+    const k=gr.opciones.map(x=>x.it.a?cuenta(x.it.a,x.it.g).kcal:(+x.it.k||0));
+    lo+=Math.min.apply(null,k); hi+=Math.max.apply(null,k);
+  });
+  return {lo:Math.round(lo), hi:Math.round(hi)};
+}
+window.CFNUT={age,edadM,macros,plan,cuando,ritmoReal,factorAct,RITMO,RITMO_N,
+              CATS,catN,alimento,cuenta,suma,porCategoria,rangoKcal};
 
 function adh14(mid){
   let d=0,t=0;
@@ -5367,7 +5437,7 @@ M.planedit=function(mid){
   const P = ex ? JSON.parse(JSON.stringify(ex)) : {
     id:uid('np'),m:mid,title:'',obj:'',kcal:2000,prot:140,carb:200,fat:60,water:2500,
     start:today(),end:addD(42),by:(S.user&&S.user.name)||'Nutricionista',note:'',
-    days:[{d:'Todos los días',dows:[1,2,3,4,5,6,0],meals:[{n:'Desayuno',t:'07:00',items:[{f:'',q:'',k:0}]}]}]
+    days:[{d:'Todos los días',dows:[1,2,3,4,5,6,0],meals:[{n:'Comida 1',t:'07:00',items:[]}]}]
   };
   let dayIdx=0;
 
@@ -5445,21 +5515,54 @@ M.planedit=function(mid){
               '<span class="tiny dim" id="peDowWarn" style="flex:1;min-width:0"></span>'+
             '</div>'+
           '</div>'+
-          '<div class="grid" style="gap:10px">'+d.meals.map((me,mi)=>
-            '<div class="meal"><div class="meal-h" style="gap:9px">'+
+          '<div class="grid" style="gap:10px">'+d.meals.map((me,mi)=>{
+            const rg=N.rangoKcal(me.items);
+            return '<div class="meal"><div class="meal-h" style="gap:9px">'+
               '<input class="inp" data-mt="'+mi+'" value="'+esc(me.t)+'" style="width:84px;padding:7px 9px;font-size:13px">'+
-              '<input class="inp" data-mn="'+mi+'" value="'+esc(me.n)+'" placeholder="Desayuno" style="flex:1;min-width:110px;padding:7px 9px;font-size:13px">'+
-              '<span class="meal-k">'+me.items.reduce((a,x)=>a+(+x.k||0),0)+' kcal</span>'+
+              '<input class="inp" data-mn="'+mi+'" value="'+esc(me.n)+'" placeholder="Comida 1" style="flex:1;min-width:110px;padding:7px 9px;font-size:13px">'+
+              '<span class="meal-k" data-mk="'+mi+'">'+(rg.lo===rg.hi?rg.lo:rg.lo+'–'+rg.hi)+' kcal</span>'+
               '<button class="x" data-dm="'+mi+'" aria-label="Quitar comida">'+ic('x',14)+'</button>'+
-            '</div><div class="meal-b">'+me.items.map((it,ii)=>
-              '<div class="food" style="gap:8px;padding:8px 13px">'+
-                '<input class="inp" data-f="'+mi+','+ii+'" value="'+esc(it.f)+'" placeholder="Alimento" style="flex:1;min-width:0;padding:7px 9px;font-size:13px">'+
-                '<input class="inp" data-q="'+mi+','+ii+'" value="'+esc(it.q)+'" placeholder="150 g" style="width:86px;padding:7px 9px;font-size:13px">'+
-                '<input class="inp" data-k="'+mi+','+ii+'" value="'+esc(it.k)+'" type="number" placeholder="kcal" style="width:76px;padding:7px 9px;font-size:13px">'+
-                '<button class="x" data-df="'+mi+','+ii+'" aria-label="Quitar alimento">'+ic('x',13)+'</button>'+
-              '</div>').join('')+
-              '<div style="padding:8px 13px"><button class="btn btn-gh btn-xs" data-af="'+mi+'">'+ic('plus',12)+' Alimento</button></div>'+
-            '</div></div>').join('')+'</div>';
+            '</div><div class="meal-b">'+
+            N.CATS.map(ct=>{
+              const lista=(DBX.db.alimentos||[]).filter(a=>a.cat===ct[0]);
+              if(!lista.length)return '';
+              const puestos=me.items.map((it,ii)=>({it,ii})).filter(x=>x.it.c===ct[0]);
+              return '<div style="padding:11px 13px;border-top:1px solid var(--line)">'+
+                '<div class="row btw" style="margin-bottom:8px">'+
+                  '<p class="eyebrow" style="margin:0">'+esc(ct[1])+'</p>'+
+                  '<span class="tiny dim">'+(puestos.length
+                      ? 'el socio elige una de '+puestos.length
+                      : 'sin opciones')+'</span></div>'+
+                '<div class="row" style="gap:5px'+(puestos.length?';margin-bottom:10px':'')+'">'+
+                  lista.map(a=>'<button class="btn btn-xs '+
+                    (puestos.some(x=>x.it.a===a.id)?'btn-pri':'btn-gh')+
+                    '" data-chip="'+mi+','+esc(a.id)+'">'+esc(a.n)+'</button>').join('')+'</div>'+
+                puestos.map(x=>{
+                  const a=N.alimento(x.it.a)||{n:x.it.f,u:'g',nota:''};
+                  return '<div class="row nw" style="gap:9px;margin-bottom:6px">'+
+                    '<span class="tiny" style="flex:1;min-width:0">'+esc(a.n)+
+                      (a.nota?' <span class="dim">· '+esc(a.nota)+'</span>':'')+'</span>'+
+                    '<input class="inp" data-g="'+mi+','+x.ii+'" type="number" min="1" max="3000" '+
+                      'value="'+(+x.it.g||'')+'" style="width:78px;padding:6px 8px;font-size:13px">'+
+                    '<span class="tiny dim" style="width:16px">'+esc(a.u||'g')+'</span>'+
+                    '<span class="tiny" data-gk="'+mi+','+x.ii+'" style="width:66px;text-align:right">'+
+                      N.cuenta(x.it.a,x.it.g).kcal+' kcal</span></div>';
+                }).join('')+
+              '</div>';
+            }).join('')+
+            '</div></div>';}).join('')+'</div>'+
+          (function(){
+            const r=d.meals.reduce((a,me)=>{const x=N.rangoKcal(me.items);return {lo:a.lo+x.lo,hi:a.hi+x.hi};},{lo:0,hi:0});
+            if(!r.hi)return '';
+            const obj=+q('#peK').value||0;
+            const dentro = obj && r.lo<=obj+120 && r.hi>=obj-120;
+            return '<div class="card-pad" style="background:var(--panel2);border-radius:11px;margin-top:12px">'+
+              '<div class="tiny" style="line-height:1.6">Según lo que elija el socio, el día le queda entre '+
+              '<b>'+r.lo+'</b> y <b>'+r.hi+'</b> kcal'+(obj?', y el objetivo son <b>'+obj+'</b>. '+
+              (dentro?'<span style="color:var(--ok)">Cuadra.</span>'
+                     :'<span style="color:var(--warn)">No llega a cuadrar: revisa los gramos o las opciones.</span>'):'.')+
+              '</div></div>';
+          })();
 
         function dowWarn(){
           const cubre={};
@@ -5486,20 +5589,41 @@ M.planedit=function(mid){
           P.days.forEach(g=>{if(g.dows)g.d=window.CFV.dowLabel(g.dows);});
           tabs();day();
         });
-        q('#peAddMeal').onclick=()=>{d.meals.push({n:'',t:'12:00',items:[{f:'',q:'',k:0}]});day();};
+        q('#peAddMeal').onclick=()=>{d.meals.push({n:'Comida '+(d.meals.length+1),t:'12:00',items:[]});day();};
         const dd=q('#peDelDay');
         if(dd)dd.onclick=()=>{P.days.splice(dayIdx,1);dayIdx=0;tabs();day();};
         $$('[data-mt]',ov).forEach(e=>e.oninput=()=>{d.meals[+e.getAttribute('data-mt')].t=e.value;});
         $$('[data-mn]',ov).forEach(e=>e.oninput=()=>{d.meals[+e.getAttribute('data-mn')].n=e.value;});
         $$('[data-dm]',ov).forEach(e=>e.onclick=()=>{d.meals.splice(+e.getAttribute('data-dm'),1);day();});
-        $$('[data-af]',ov).forEach(e=>e.onclick=()=>{d.meals[+e.getAttribute('data-af')].items.push({f:'',q:'',k:0});day();});
         const pair=a=>a.split(',').map(Number);
-        $$('[data-f]',ov).forEach(e=>e.oninput=()=>{const[a,b]=pair(e.getAttribute('data-f'));d.meals[a].items[b].f=e.value;});
-        $$('[data-q]',ov).forEach(e=>e.oninput=()=>{const[a,b]=pair(e.getAttribute('data-q'));d.meals[a].items[b].q=e.value;});
-        $$('[data-k]',ov).forEach(e=>e.oninput=()=>{const[a,b]=pair(e.getAttribute('data-k'));d.meals[a].items[b].k=+e.value||0;});
-        $$('[data-df]',ov).forEach(e=>e.onclick=()=>{const[a,b]=pair(e.getAttribute('data-df'));d.meals[a].items.splice(b,1);day();});
+        /* marcar o desmarcar un alimento de la lista */
+        $$('[data-chip]',ov).forEach(e=>e.onclick=()=>{
+          const v=e.getAttribute('data-chip');
+          const mi=+v.slice(0,v.indexOf(',')), aid=v.slice(v.indexOf(',')+1);
+          const me=d.meals[mi];
+          const i=me.items.findIndex(x=>x.a===aid);
+          if(i>=0){ me.items.splice(i,1); }
+          else{
+            const a=N.alimento(aid); if(!a)return;
+            const g=a.sug||100;
+            me.items.push({a:aid,c:a.cat,f:a.n,g:g,q:g+' '+(a.u||'g'),k:N.cuenta(aid,g).kcal});
+          }
+          day();
+        });
+        /* los gramos: se recalcula sin repintar, para no perder el teclado */
+        $$('[data-g]',ov).forEach(e=>e.oninput=()=>{
+          const[a,b]=pair(e.getAttribute('data-g'));
+          const it=d.meals[a].items[b]; if(!it)return;
+          it.g=+e.value||0;
+          const al=N.alimento(it.a);
+          it.q=it.g+' '+((al&&al.u)||'g');
+          it.k=N.cuenta(it.a,it.g).kcal;
+          const kk=ov.querySelector('[data-gk="'+a+','+b+'"]'); if(kk)kk.textContent=it.k+' kcal';
+          const mk=ov.querySelector('[data-mk="'+a+'"]');
+          if(mk){const r=N.rangoKcal(d.meals[a].items);mk.textContent=(r.lo===r.hi?r.lo:r.lo+'–'+r.hi)+' kcal';}
+        });
       }
-      q('#peAddDay').onclick=()=>{P.days.push({d:'Sin días asignados',dows:[],meals:[{n:'',t:'08:00',items:[{f:'',q:'',k:0}]}]});
+      q('#peAddDay').onclick=()=>{P.days.push({d:'Sin días asignados',dows:[],meals:[{n:'Comida 1',t:'08:00',items:[]}]});
         dayIdx=P.days.length-1;tabs();day();};
       tabs();day();
 
@@ -6041,9 +6165,20 @@ document.addEventListener('click',e=>{
       if(rec&&rec.done){let left=rec.done;
         grp.meals.forEach((me,mi)=>me.items.forEach((it,ii)=>{if(left>0){cur[mi+'-'+ii]=1;left--;}}));}
     }
-    if(cur[k])delete cur[k]; else cur[k]=1;
+    if(cur[k])delete cur[k];
+    else{
+      /* es «elige una»: al marcar una opción se sueltan las hermanas de
+         su mismo grupo, que son las otras opciones de esa categoría */
+      const gkey=g('data-grp');
+      if(gkey){
+        document.querySelectorAll('[data-grp="'+gkey.replace(/"/g,'')+'"]').forEach(b=>{
+          const o=b.getAttribute('data-chk'); if(o&&o!==k) delete cur[o];
+        });
+      }
+      cur[k]=1;
+    }
     DBX.db.checks[key]=cur;
-    const tot=grp.meals.reduce((a,me)=>a+me.items.length,0);
+    const tot=grp.meals.reduce((a,me)=>a+window.CFNUT.porCategoria(me.items).length,0);
     A.setAdh(S.user.id,t,Object.keys(cur).length,tot||1);
     render();return;
   }
