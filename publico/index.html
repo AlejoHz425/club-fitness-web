@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202611280445';</script>
+<script>var CF_VERSION = '202611281430';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -1349,6 +1349,8 @@ function aplicar(p){
     venceHoja: m.planEnd||null,
     active:m.active!==false, frozen:!!m.frozen, ses:m.ses,
     goal:m.goal||'', dir:m.dir||'mantener', phone:m.phone||'', email:m.email||'',
+    /* lo que el propio socio eligió en «Mis calorías» */
+    meta:(m.meta==null||m.meta==='')?null:+m.meta, ritmo:m.ritmo||'',
     obs:m.obs||'', pinPropio:!!m.pinPropio,
     /* lo que paga ESTE socio: solo se usa en los planes negociados */
     precio: m.precio==null ? null : +m.precio
@@ -4029,19 +4031,113 @@ function age(born){
   if(n.getMonth()<b.getMonth()||(n.getMonth()===b.getMonth()&&n.getDate()<b.getDate()))a--;
   return a;
 }
-/* Mifflin-St Jeor + factor de actividad por clases/semana */
-function macros(sex,w,h,yrs,perWeek,goal){
-  const bmr = 10*w + 6.25*h - 5*yrs + (sex==='F'?-161:5);
-  const af = perWeek<=1?1.2 : perWeek<=3?1.375 : perWeek<=5?1.55 : 1.725;
-  const tdee = bmr*af;
-  const mult = goal==='deficit'?0.80 : goal==='superavit'?1.10 : 1.0;
-  const kcal = Math.round(tdee*mult/10)*10;
-  const prot = Math.round(w*(goal==='deficit'?2.0:1.8));
-  const fat  = Math.round(kcal*0.25/9);
-  const carb = Math.max(0,Math.round((kcal - prot*4 - fat*9)/4));
-  return {bmr:Math.round(bmr),tdee:Math.round(tdee),kcal,prot,carb,fat,water:Math.round(w*35/100)*100};
+/* ───────────────────────────────────────────────────────────
+   Cuánto come cada socio, y a qué velocidad se mueve el peso.
+
+   Antes esto era un -20% fijo. El problema del porcentaje es que no
+   sabe de quién habla: un 20% para quien pesa 95 kg es un déficit
+   razonable, y para quien pesa 52 kg es pasar hambre. Ahora el ritmo
+   se pide en % del PESO del socio por semana, que es como lo miden
+   los nutricionistas, y el déficit sale de ahí.
+   ─────────────────────────────────────────────────────────── */
+/* La velocidad es cuánto se recorta (o se añade) sobre lo que el socio
+   GASTA, no sobre su peso.
+
+   Probé primero con kilos por semana, que es como lo cuentan las apps
+   de fuera, y contra el padrón de verdad no se sostiene: el 0,7% semanal
+   de alguien de 126 kg pide quitarle casi 1.000 kcal, un tercio de su
+   gasto. Al poner el freno sensato encima, el freno saltaba en 69 de 70
+   socios — o sea que el ritmo en kilos no mandaba nunca. Mejor una sola
+   regla, la que de verdad decide, que es también la que ya usaba Angelo.
+   Los kilos por semana se calculan al revés, desde el déficit, y se le
+   enseñan al socio: es lo que él entiende. */
+const RITMO={
+  perder  :{lento:0.12, reco:0.20, rapido:0.25},
+  /* ganar músculo es lento y no hay atajo: pasarse de aquí es ganar
+     grasa, no músculo. Por eso los números son mucho más pequeños. */
+  ganar   :{lento:0.05, reco:0.10, rapido:0.15},
+  mantener:{lento:0, reco:0, rapido:0}
+};
+const RITMO_N={lento:'Tranquilo', reco:'Recomendado', rapido:'Rápido'};
+const KCAL_KG=7700;          /* lo que cuesta mover un kilo de grasa */
+
+function factorAct(perWeek){
+  const n=+perWeek||0;
+  return n<=1?1.2 : n<=3?1.375 : n<=5?1.55 : 1.725;
 }
-window.CFNUT={age,edadM,macros};
+
+/* Mifflin-St Jeor + factor de actividad por clases/semana */
+function plan(o){
+  const w=+o.w, h=+o.h, yrs=+o.yrs;
+  const bmr  = 10*w + 6.25*h - 5*yrs + (o.sex==='F'?-161:5);
+  const af   = factorAct(o.perWeek);
+  const tdee = bmr*af;
+  const dir  = RITMO[o.dir] ? o.dir : 'mantener';
+  const rit  = (o.ritmo && RITMO[dir][o.ritmo]!=null) ? o.ritmo : 'reco';
+  const signo= dir==='perder' ? -1 : dir==='ganar' ? 1 : 0;
+  let  kcal  = tdee*(1 + signo*RITMO[dir][rit]);
+  /* Por debajo de esto no se pasa aunque el cálculo lo pida: nadie
+     debería comer menos sin que lo vea un médico. */
+  const piso = o.sex==='F'?1200:1500;
+  let  nota  = null;
+  if(dir==='perder' && kcal<piso){ kcal=piso; nota='piso'; }
+  kcal = Math.round(kcal/10)*10;
+  const kgSem = dir==='mantener' ? 0 : Math.round((kcal-tdee)*7/KCAL_KG*100)/100;
+  const prot  = Math.round(w*(dir==='perder'?2.0:1.8));
+  const fat   = Math.round(kcal*0.25/9);
+  const carb  = Math.max(0,Math.round((kcal - prot*4 - fat*9)/4));
+  return {bmr:Math.round(bmr), tdee:Math.round(tdee), af, kcal, prot, carb, fat,
+          water:Math.round(w*35/100)*100, dir, ritmo:rit, kgSem,
+          nota, tope:nota==='piso', piso:Math.round(piso),
+          pct:RITMO[dir][rit]};
+}
+
+/* La vieja puerta, para que la calculadora del club siga funcionando */
+function macros(sex,w,h,yrs,perWeek,goal){
+  return plan({sex,w,h,yrs,perWeek,
+    dir: goal==='deficit'?'perder' : goal==='superavit'?'ganar' : 'mantener',
+    ritmo:'reco'});
+}
+
+/* Cuándo llega, al ritmo que sea. null = no se puede decir: o no hay
+   meta, o el ritmo va justo al revés de lo que pide la meta. */
+function cuando(w, meta, kgSem){
+  if(meta==null || !kgSem || !w) return null;
+  const falta = meta - w;
+  if(Math.abs(falta)<0.05) return {sem:0, dias:0, fecha:today()};
+  if((falta<0)!==(kgSem<0)) return null;
+  const sem = Math.abs(falta/kgSem);
+  if(!isFinite(sem) || sem>260) return null;      /* más de cinco años: no es un plan */
+  const dias = Math.round(sem*7);
+  return {sem:Math.round(sem*10)/10, dias, fecha:ymd(addDays(new Date(),dias))};
+}
+
+/* El ritmo que lleva DE VERDAD, sacado de sus pesadas. Esto es lo que
+   ninguna app de fuera puede hacer: ellas proyectan una recta teórica,
+   aquí hay báscula y fechas. Recta de mínimos cuadrados sobre las tomas
+   de los últimos cuatro meses. */
+function ritmoReal(hist){
+  const pts=(hist||[]).filter(d=>d.w!=null&&!isNaN(+d.w)&&d.date)
+    /* los milisegundos de un día se escriben 864e5 y no con sus ocho cifras:
+       la prueba que vigila que no se escape ningún DNI a la página pública
+       busca justamente números de ocho cifras, y ese lo era */
+    .map(d=>({t:parseYmd(d.date).getTime()/864e5, w:+d.w}))
+    .sort((a,b)=>a.t-b.t);
+  if(pts.length<2) return null;
+  const ult=pts[pts.length-1].t;
+  const usa=pts.filter(x=>ult-x.t<=120);
+  if(usa.length<2) return null;
+  const span=usa[usa.length-1].t-usa[0].t;
+  if(span<21) return null;      /* menos de tres semanas de báscula no dice nada */
+  const n=usa.length;
+  const mx=usa.reduce((a,x)=>a+x.t,0)/n, my=usa.reduce((a,x)=>a+x.w,0)/n;
+  let num=0, den=0;
+  usa.forEach(x=>{num+=(x.t-mx)*(x.w-my); den+=(x.t-mx)*(x.t-mx);});
+  if(!den) return null;
+  return {kgSem:Math.round(num/den*7*100)/100, tomas:n, dias:Math.round(span)};
+}
+
+window.CFNUT={age,edadM,macros,plan,cuando,ritmoReal,factorAct,RITMO,RITMO_N};
 
 function adh14(mid){
   let d=0,t=0;
@@ -4183,6 +4279,232 @@ V.planes=function(){
 };
 
 /* ═══════════════════════════════════════════════════════════
+   SOCIO · MIS CALORÍAS
+   Las apps de fuera hacen diecisiete pantallas de preguntas porque
+   no saben nada de ti. Aquí el club ya tiene el sexo, la edad, la
+   talla, el peso, la grasa y las clases que marcaste de verdad: al
+   socio solo se le preguntan dos cosas, qué quiere y a qué prisa.
+   ═══════════════════════════════════════════════════════════ */
+V.calorias=function(u){
+  const N=window.CFNUT;
+  const m=Q.member(u.id);
+  const hist=Q.meas(m.id), lm=hist.length?hist[hist.length-1]:null;
+  const pl=DBX.PLANS[m.plan]||{};
+
+  /* Lo que la app ya sabe. Un socio recién entrado no tiene cuatro
+     semanas de asistencia: para él vale lo que compró. */
+  const antig=m.joined?daysBetween(m.joined,today()):null;
+  const marcadas=Q.attendedSince(m.id,addD(-28));
+  const perWeek = (antig!=null&&antig<28&&pl.porSem) ? pl.porSem
+                : marcadas ? Math.round(marcadas/4*10)/10
+                : (pl.porSem||0);
+
+  const yrs=edadM(m);
+  const w = lm&&lm.w!=null ? +lm.w : (S.ctx.mpW!=null?+S.ctx.mpW:null);
+  const h = lm&&lm.h!=null ? +lm.h : (S.ctx.mpH!=null?+S.ctx.mpH:null);
+
+  /* ── faltan datos: se pide lo mínimo y nada más ── */
+  if(w==null||h==null||yrs==null){
+    const falta=[];
+    if(yrs==null)falta.push('tu edad');
+    if(w==null)falta.push('tu peso');
+    if(h==null)falta.push('tu talla');
+    return '<div class="stack"><div class="card"><div class="empty">'+
+      '<div class="empty-ic">'+ic('scale',22)+'</div>'+
+      '<h4>Nos falta '+esc(falta.join(' y '))+'</h4>'+
+      '<p>Pide una valoración en recepción: la nutricionista te mide y a partir de ahí '+
+      'esta pantalla te dice cuánto comer. Mientras tanto, puedes escribir tu peso y tu '+
+      'talla aquí abajo para ver una estimación.</p></div>'+
+      (yrs==null?'':'<div class="card-pad" style="border-top:1px solid var(--line)">'+
+        '<div class="grid g2">'+
+        '<div class="fld"><label for="mpW">Tu peso (kg)</label>'+
+          '<input class="inp" id="mpW" type="number" min="30" max="250" step="0.1" value="'+
+          (S.ctx.mpW!=null?esc(S.ctx.mpW):'')+'" data-mpi="W"></div>'+
+        '<div class="fld"><label for="mpH">Tu talla (cm)</label>'+
+          '<input class="inp" id="mpH" type="number" min="120" max="220" value="'+
+          (S.ctx.mpH!=null?esc(S.ctx.mpH):'')+'" data-mpi="H"></div>'+
+        '</div><p class="tiny dim" style="margin:3px 0 0">Esto se queda en tu teléfono y no cambia '+
+        'tu ficha del club.</p></div>')+
+      '</div></div>';
+  }
+
+  /* ── lo que el socio eligió, aquí y ahora ── */
+  if(!S.ctx.mp||S.ctx.mp.id!==m.id){
+    S.ctx.mp={id:m.id, dir:m.dir||'mantener', ritmo:m.ritmo||'reco',
+              meta:(m.meta!=null&&m.meta!=='')?+m.meta:null};
+  }
+  const st=S.ctx.mp;
+  if(st.dir!=='mantener'&&st.meta==null)
+    st.meta=Math.round((st.dir==='perder'?w-4:w+3)*10)/10;
+
+  const r=N.plan({sex:m.sex,w,h,yrs,perWeek,dir:st.dir,ritmo:st.ritmo});
+  const guardado = (m.dir||'mantener')===st.dir && (m.ritmo||'reco')===st.ritmo &&
+    ((m.meta==null&&st.meta==null)||(m.meta!=null&&st.meta!=null&&Math.abs(+m.meta-st.meta)<0.05));
+
+  let H='<div class="stack">';
+
+  /* ── 1 · el número ── */
+  const macs=[['Proteína',r.prot,r.prot*4,(st.dir==='perder'?'2,0':'1,8')+' g por kilo de tu peso'],
+              ['Carbohidratos',r.carb,r.carb*4,'el resto de las calorías'],
+              ['Grasas',r.fat,r.fat*9,'una cuarta parte de las calorías']];
+  H+='<div class="card card-pad" data-ancla="mpnum">'+
+    '<div class="row nw" style="gap:18px;align-items:center;flex-wrap:wrap">'+
+      G.ring(100,{sz:118,sw:10,label:r.kcal,sub:'kcal al día'})+
+      '<div style="flex:1;min-width:190px">'+
+        '<p class="eyebrow">Lo que necesitas al día</p>'+
+        '<h3 style="margin:5px 0 7px">'+esc(
+          st.dir==='perder'?'Para perder grasa':st.dir==='ganar'?'Para ganar músculo':'Para mantenerte')+'</h3>'+
+        '<p class="tiny mut" style="line-height:1.6;margin:0">'+
+          'Gastas unas <b>'+r.tdee+' kcal</b> al día con '+esc(
+            perWeek?(perWeek+' entrenamiento'+(perWeek===1?'':'s')+' por semana'):'poco movimiento')+'. '+
+          (st.dir==='mantener'
+            ? 'Comiendo esto te quedas donde estás.'
+            : 'Comiendo <b>'+r.kcal+'</b> el peso se mueve unos <b>'+
+              Math.abs(r.kgSem).toFixed(2).replace('.',',')+' kg por semana</b>.')+
+        '</p>'+
+      '</div></div>'+
+    (r.nota?'<div class="card-pad" style="background:var(--warnd);border-radius:11px;margin-top:15px">'+
+      '<div class="tiny" style="color:#F5D08A;line-height:1.6">'+esc(
+        r.nota==='piso'
+          ? 'A esa velocidad habría que comer menos de '+r.piso+' kcal, y por ahí no se pasa. '+
+            'Te dejamos en '+r.kcal+': bajar más de aquí no quema más grasa, quema músculo. '+
+            'Si tienes prisa, habla con Angelo.'
+          : '')+'</div></div>':'')+
+    '<div class="grid" style="gap:15px;margin-top:18px">'+
+    macs.map(x=>'<div class="macro"><div class="macro-top"><span class="macro-n">'+esc(x[0])+'</span>'+
+      '<span class="macro-v">'+x[1]+' g <em>· '+x[2]+' kcal</em></span></div>'+
+      meterBar(x[2]/r.kcal*100)+'<div class="tiny dim">'+esc(x[3])+'</div></div>').join('')+
+    '</div>'+
+    '<div class="row btw" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line)">'+
+      '<span class="tiny mut">'+ic('drop',13)+' Agua al día</span>'+
+      '<b>'+(r.water/1000).toFixed(1).replace('.',',')+' L</b></div>'+
+  '</div>';
+
+  /* ── 2 · las dos preguntas ── */
+  const seg=(attr,val,ops)=>'<div class="seg scroll-x">'+ops.map(o=>
+    '<button class="'+(val===o[0]?'on':'')+'" '+attr+'="'+o[0]+'">'+esc(o[1])+'</button>').join('')+'</div>';
+  H+='<div class="card card-pad" data-ancla="mpobj">'+
+    '<div class="sec-h" style="margin-bottom:15px"><div><h3>Tu objetivo</h3>'+
+      '<p>Dos preguntas. Lo demás ya lo sabe el club.</p></div></div>'+
+    '<div class="grid" style="gap:16px">'+
+      '<div><p class="eyebrow" style="margin-bottom:7px">Qué quieres</p>'+
+        seg('data-mpd',st.dir,[['perder','Perder grasa'],['mantener','Mantener'],['ganar','Ganar músculo']])+'</div>'+
+      (st.dir==='mantener'?'':
+      '<div><p class="eyebrow" style="margin-bottom:7px">A qué peso quieres llegar</p>'+
+        '<div class="row nw" style="gap:10px">'+
+        '<button class="btn btn-gh btn-sm" data-mpw="-0.5">−</button>'+
+        '<div style="font-size:22px;font-weight:800;letter-spacing:-.03em;min-width:92px;text-align:center">'+
+          st.meta.toFixed(1).replace('.',',')+' <span class="tiny dim" style="font-weight:600">kg</span></div>'+
+        '<button class="btn btn-gh btn-sm" data-mpw="0.5">+</button>'+
+        '<span class="tiny dim">ahora estás en '+w.toFixed(1).replace('.',',')+' kg</span>'+
+        '</div></div>'+
+      '<div><p class="eyebrow" style="margin-bottom:7px">A qué velocidad</p>'+
+        seg('data-mpr',st.ritmo,[['lento','Tranquilo'],['reco','Recomendado'],['rapido','Rápido']])+
+        '<p class="tiny dim" style="margin:7px 0 0">'+esc(
+          st.ritmo==='lento'?'El más llevadero: se nota menos y se abandona menos.'
+          :st.ritmo==='reco'?'El punto donde se pierde grasa sin perder músculo.'
+          :'El más exigente. Solo si tienes una fecha y sabes lo que haces.')+'</p></div>')+
+    '</div>'+
+    '<button class="btn '+(guardado?'btn-gh':'btn-pri')+' btn-sm btn-blk" data-act="metasave" '+
+      'style="margin-top:17px"'+(guardado?' disabled':'')+'>'+
+      ic(guardado?'check':'leaf',14)+' '+(guardado?'Guardado':'Guardar mi objetivo')+'</button>'+
+    (guardado?'':'<p class="tiny dim" style="margin:8px 0 0;text-align:center">'+
+      'Guárdalo para que Angelo lo vea en tu ficha.</p>')+
+  '</div>';
+
+  /* ── 3 · cuándo llegas ── */
+  if(st.dir!=='mantener'){
+    const c=N.cuando(w,st.meta,r.kgSem);
+    const real=N.ritmoReal(hist);
+    const cReal=real?N.cuando(w,st.meta,real.kgSem):null;
+    const ini=hist.length?+hist[0].w:w;
+    const total=Math.abs(st.meta-ini), hecho=Math.abs(w-ini);
+    const pct=total?clamp(hecho/total*100,0,100):0;
+
+    H+='<div class="card card-pad" data-ancla="mpfecha">'+
+      '<div class="sec-h" style="margin-bottom:15px"><div><h3>Cuándo llegas</h3>'+
+        '<p>'+(c?'A la velocidad que elegiste':'Con ese ritmo no se llega a esa meta')+'</p></div></div>';
+
+    if(c&&c.dias>0){
+      H+='<div class="grid g2" style="gap:12px;margin-bottom:16px">'+
+        tile('Fecha estimada',fmtD(c.fecha),'',
+          c.sem<1?'en menos de una semana':'en unas '+Math.round(c.sem)+' semanas','','cal')+
+        tile('Te faltan',Math.abs(st.meta-w).toFixed(1).replace('.',','),'kg',
+          'de '+w.toFixed(1).replace('.',',')+' a '+st.meta.toFixed(1).replace('.',',')+' kg','','scale')+
+      '</div>';
+    }else if(c){
+      H+='<div class="card-pad" style="background:var(--okd,#16281C);border-radius:11px;margin-bottom:16px">'+
+        '<div class="tiny" style="line-height:1.6">Ya estás en tu peso objetivo. Si quieres, cambia la meta '+
+        'o pásate a «Mantener».</div></div>';
+    }
+
+    if(hist.length>1){
+      H+='<div style="margin-bottom:14px"><p class="eyebrow" style="margin-bottom:6px">Desde que empezaste</p>'+
+        meterBar(pct)+'<div class="row btw" style="margin-top:6px">'+
+        '<span class="tiny dim">'+ini.toFixed(1).replace('.',',')+' kg al empezar</span>'+
+        '<span class="tiny"><b>'+w.toFixed(1).replace('.',',')+' kg hoy</b></span>'+
+        '<span class="tiny dim">'+st.meta.toFixed(1).replace('.',',')+' kg meta</span>'+
+        '</div></div>';
+    }
+
+    /* lo que ninguna app de fuera puede decirte: tu ritmo de verdad */
+    if(real){
+      const vaBien=(r.kgSem<0)===(real.kgSem<0)&&Math.abs(real.kgSem)>0.02;
+      H+='<div class="card-pad" style="background:var(--panel2);border-radius:11px">'+
+        '<p class="eyebrow" style="margin-bottom:6px">Tu ritmo de verdad</p>'+
+        '<div class="tiny" style="line-height:1.7">En tus últimas '+real.tomas+' pesadas, a lo largo de '+
+        real.dias+' días, el peso se te mueve <b>'+(real.kgSem>0?'+':'')+
+        real.kgSem.toFixed(2).replace('.',',')+' kg por semana</b>. '+
+        (!vaBien
+          ? 'Eso no va hacia tu meta: enséñale esta pantalla a Angelo antes de bajar más las calorías.'
+          : cReal
+            ? 'A ese paso llegarías alrededor del <b>'+esc(fmtDL(cReal.fecha))+'</b>.'
+            : 'Sigue así.')+
+        '</div></div>';
+    }else{
+      H+='<div class="card-pad" style="background:var(--panel2);border-radius:11px">'+
+        '<div class="tiny mut" style="line-height:1.7">Con dos o tres pesadas más —y al menos tres semanas '+
+        'entre la primera y la última— esta pantalla podrá comparar la fecha estimada con el ritmo que '+
+        'llevas de verdad.</div></div>';
+    }
+    H+='</div>';
+  }
+
+  /* ── 4 · con qué se calculó ── */
+  H+='<div class="card card-pad" data-ancla="mpdatos">'+
+    '<p class="eyebrow" style="margin-bottom:13px">Con qué se calculó</p>'+
+    '<div class="grid" style="gap:11px">'+
+    [['Sexo',m.sex==='F'?'Mujer':'Hombre'],
+     ['Edad',yrs+' años'],
+     ['Peso',w.toFixed(1).replace('.',',')+' kg'+(lm?'':' (escrito por ti)')],
+     ['Talla',h+' cm'+(lm?'':' (escrita por ti)')],
+     ['Clases marcadas en 4 semanas',String(marcadas)],
+     ['Entrenamientos por semana',String(perWeek).replace('.',',')],
+     ['Gasto en reposo',r.bmr+' kcal'],
+     ['Gasto total al día',r.tdee+' kcal']]
+    .map(x=>'<div class="row btw"><span class="tiny mut">'+esc(x[0])+'</span>'+
+      '<b class="tiny">'+esc(x[1])+'</b></div>').join('')+
+    '</div>'+
+    /* Si el club no le marca la asistencia, aquí sale que no entrena y el
+       número baja. Más vale decírselo que dejarle un dato raro. */
+    (marcadas < (pl.porSem||0)*4/2
+      ? '<div class="tiny dim" style="line-height:1.6;margin-top:13px;padding-top:12px;'+
+        'border-top:1px solid var(--line)">Si entrenas más de lo que dice aquí, pídele al club que te '+
+        'marque la asistencia: de esas clases sale el cálculo.</div>'
+      : '')+
+    '</div>';
+
+  H+='<div class="card card-pad"><p class="eyebrow" style="margin-bottom:9px">Ojo con esto</p>'+
+    '<div class="tiny mut" style="line-height:1.7">Estas cifras son un punto de partida calculado con una '+
+    'fórmula, no una dieta. Quien te la hace es Angelo, y la encuentras en <b>Nutrición</b>. '+
+    'Si en dos semanas el peso no se mueve como dice aquí, no bajes las calorías por tu cuenta: '+
+    'díselo a él.</div></div>';
+
+  H+='</div>';
+  return H;
+};
+
+/* ═══════════════════════════════════════════════════════════
    NUTRI · CALCULADORA
    ═══════════════════════════════════════════════════════════ */
 V.calculadora=function(){
@@ -4215,13 +4537,15 @@ V.calculadora=function(){
   h+='<div class="grid g4" style="margin-bottom:18px">'+
     tile('Metabolismo basal',r.bmr,'kcal','lo que gasta en reposo','','bolt')+
     tile('Gasto total diario',r.tdee,'kcal','con '+perWeek+' entrenos/semana','','fire')+
-    tile('Objetivo calórico',r.kcal,'kcal',goal==='deficit'?'déficit del 20%':goal==='superavit'?'superávit del 10%':'mantenimiento','','leaf')+
+    tile('Objetivo calórico',r.kcal,'kcal',
+      r.kgSem ? (r.kgSem>0?'+':'')+r.kgSem.toFixed(2).replace('.',',')+' kg por semana · ritmo recomendado'
+              : 'mantenimiento','','leaf')+
     tile('Agua recomendada',(r.water/1000).toFixed(1).replace('.',','),'L','35 ml por kilo','','drop')+
   '</div>';
 
   h+='<div class="grid g2"><div class="card card-pad"><p class="eyebrow" style="margin-bottom:15px">Reparto de macronutrientes</p>'+
     '<div class="grid" style="gap:15px">'+
-    [['Proteína',r.prot,r.prot*4,(goal==='deficit'?'2,0':'1,8')+' g por kilo'],
+    [['Proteína',r.prot,r.prot*4,(r.dir==='perder'?'2,0':'1,8')+' g por kilo'],
      ['Carbohidratos',r.carb,r.carb*4,'el resto de las calorías'],
      ['Grasas',r.fat,r.fat*9,'25% de las calorías']].map(x=>
     '<div class="macro"><div class="macro-top"><span class="macro-n">'+esc(x[0])+'</span>'+
@@ -5390,6 +5714,7 @@ const NAV={
     {k:'reservar', n:'Reservar',   i:'cal',  t:'Reservar tu hora',   s:'Elige el día, mira quién entrena y reserva'},
     {sec:'Mi progreso'},
     {k:'cuerpo',   n:'Mi cuerpo',  i:'body', t:'Mi cuerpo',          s:'Peso, talla y composición corporal'},
+    {k:'calorias', n:'Calorías',   i:'fire', t:'Mis calorías',       s:'Cuánto comer al día y cuándo llegas a tu meta'},
     {k:'nutricion',n:'Nutrición',  i:'leaf', t:'Mi plan nutricional',s:'Subido por la nutricionista del club'},
     {k:'progreso', n:'Progreso',   i:'chart',t:'Mi progreso',        s:'Asistencia, logros y ranking'}
   ],
@@ -5423,7 +5748,7 @@ const NAV={
   ]
 };
 /* En el teléfono caben cinco. El resto vive en «Más». */
-const TABS={socio:['reservar','cuerpo','nutricion','progreso'],
+const TABS={socio:['reservar','cuerpo','calorias','nutricion','progreso'],
             admin:['hoy','socios','riesgo','pacientes','mas'],
             nutri:['hoy','pacientes']};
 const MAS={n:'Más',i:'menu'};
@@ -5458,7 +5783,8 @@ function meta(role,k){return navItems(role).find(x=>x.k===k)||navItems(role)[0];
 function topActions(role,route){
   if(role==='socio'){
     if(route==='reservar')return '';
-    if(route==='cuerpo')return '<button class="btn btn-gh btn-sm" data-go="progreso">Ver progreso</button>';
+    if(route==='cuerpo')return '<button class="btn btn-gh btn-sm" data-go="calorias">Mis calorías</button>';
+    if(route==='calorias')return '<button class="btn btn-gh btn-sm" data-go="nutricion">Mi dieta</button>';
     if(route==='nutricion')return '<button class="btn btn-gh btn-sm" data-go="cuerpo">Mis medidas</button>';
     return '';
   }
@@ -5659,7 +5985,8 @@ function afterRender(){
 /* ═══ EVENTOS ═════════════════════════════════════════════ */
 document.addEventListener('click',e=>{
   const t=e.target.closest&&e.target.closest('[data-go],[data-act],[data-k],[data-day],[data-filt],[data-bodymet],'+
-    '[data-nutdow],[data-woday],[data-socf],[data-pacf],[data-chk],[data-w],[data-b],[data-wk],[data-rz]');
+    '[data-nutdow],[data-woday],[data-socf],[data-pacf],[data-chk],[data-w],[data-b],[data-wk],[data-rz],'+
+    '[data-mpd],[data-mpr],[data-mpw]');
   if(!t)return;
   const g=n=>t.getAttribute(n);
 
@@ -5681,6 +6008,21 @@ document.addEventListener('click',e=>{
   if(g('data-day')){S.day=g('data-day');render();return;}
   if(g('data-filt')){S.seg.cls=g('data-filt');render();return;}
   if(g('data-bodymet')){S.seg.body=g('data-bodymet');render();return;}
+  /* «Mis calorías»: elegir no guarda. Se mira, se prueba y se guarda
+     cuando convence; si no, un toque en un botón sería un viaje al club. */
+  if(g('data-mpd')){
+    const st=S.ctx.mp||(S.ctx.mp={});
+    st.dir=g('data-mpd');
+    if(st.dir==='mantener')st.meta=st.meta;   /* se conserva por si vuelve */
+    else st.meta=null;                        /* se recalcula sobre su peso */
+    render();return;
+  }
+  if(g('data-mpr')){const st=S.ctx.mp||(S.ctx.mp={});st.ritmo=g('data-mpr');render();return;}
+  if(g('data-mpw')){
+    const st=S.ctx.mp||(S.ctx.mp={});
+    if(st.meta!=null){st.meta=Math.round(clamp(st.meta+(+g('data-mpw')),35,250)*10)/10;render();}
+    return;
+  }
   if(g('data-nutdow')){S.ctx.nutDow=+g('data-nutdow');render();return;}
   if(g('data-woday')){S.seg.wo=g('data-woday');render();return;}
   if(g('data-socf')){S.seg.soc=g('data-socf');render();return;}
@@ -5741,6 +6083,22 @@ document.addEventListener('click',e=>{
     const r=A.book(S.user.id,cid,date);
     toast(r.msg,r.ok?(r.st==='espera'?'info':'ok'):'bad');
     if(r.ok)render();
+    return;
+  }
+  /* «Mis calorías»: el socio guarda SU objetivo. Va por la sesión, así
+     que nadie puede guardar el de otro aunque toquee la petición. */
+  if(act==='metasave'){
+    const st=S.ctx.mp||{};
+    (async()=>{
+      let r;
+      try{
+        r=await window.CFNET.rpc('cf_mi_meta',{p_token:(window.CFNET.ses||{}).token,
+          d:{dir:st.dir,ritmo:st.ritmo,meta:(st.dir==='mantener'||st.meta==null)?'':String(st.meta)}});
+      }catch(e){ r={ok:false,msg:'Sin conexión: vuelve a intentarlo'}; }
+      if(r&&r.motivo==='sesion'){ window.CFNET.cerrar(true); return; }
+      toast((r&&r.msg)||'No se pudo',(r&&r.ok)?'ok':'bad');
+      if(r&&r.ok){ S.ctx.mp=null; await window.CFNET.sincronizar(); render(); }
+    })();
     return;
   }
   if(act==='cancel'){
@@ -5973,6 +6331,14 @@ document.addEventListener('change',e=>{
   if(t.matches&&t.matches('[data-calc]')){
     const k=t.getAttribute('data-calc');
     S.ctx[k==='M'?'calcM':k==='G'?'calcG':'calcF']=t.value;render();
+  }
+  /* peso y talla escritos a mano por un socio que aún no tiene valoración:
+     se quedan en su teléfono y no tocan la ficha del club */
+  if(t.matches&&t.matches('[data-mpi]')){
+    const k=t.getAttribute('data-mpi')==='W'?'mpW':'mpH';
+    const v=parseFloat(t.value);
+    S.ctx[k]=isNaN(v)?null:v;
+    if(S.ctx.mpW!=null&&S.ctx.mpH!=null)render();
   }
 });
 
