@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202611281630';</script>
+<script>var CF_VERSION = '202611290230';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -4349,6 +4349,61 @@ V.planes=function(){
 };
 
 /* ═══════════════════════════════════════════════════════════
+   NUTRI · LA LISTA DE ALIMENTOS
+   La lista maestra de la consulta. De aquí salen las opciones de
+   cada comida: Angelo la mantiene una vez y la usa en todas las
+   dietas, en vez de escribir los mismos alimentos socio por socio.
+   ═══════════════════════════════════════════════════════════ */
+V.alimentos=function(){
+  const N=window.CFNUT;
+  const todos=(DBX.db.alimentos||[]);
+  const filtro=S.seg.ali||'carbo';
+  const lista=todos.filter(a=>a.cat===filtro)
+    .sort((a,b)=>(a.orden||100)-(b.orden||100)||a.n.localeCompare(b.n));
+  /* en cuántas dietas se está usando: antes de retirar uno conviene saberlo */
+  const uso={};
+  (DBX.db.nutri||[]).forEach(p=>(p.days||[]).forEach(d=>(d.meals||[]).forEach(me=>
+    (me.items||[]).forEach(it=>{ if(it.a) uso[it.a]=(uso[it.a]||0)+1; }))));
+
+  let h='<div class="stack">';
+  h+='<div class="sec-h"><div><h3>La lista de la consulta</h3>'+
+    '<p>'+todos.length+' alimentos. De aquí salen las opciones de cada comida.</p></div>'+
+    '<div class="seg scroll-x">'+N.CATS.map(c=>{
+      const n=todos.filter(a=>a.cat===c[0]).length;
+      return '<button class="'+(filtro===c[0]?'on':'')+'" data-alicat="'+c[0]+'">'+
+        esc(c[1])+' <span class="dim">'+n+'</span></button>';
+    }).join('')+'</div></div>';
+
+  if(!lista.length){
+    h+='<div class="card"><div class="empty"><div class="empty-ic">'+ic('leaf',22)+'</div>'+
+      '<h4>Nada en '+esc(N.catN(filtro).toLowerCase())+'</h4>'+
+      '<p>Añade el primero con el botón de arriba.</p></div></div>';
+  }else{
+    h+='<div class="card"><div class="tbl-wrap" style="border:0"><table><thead><tr>'+
+      '<th>Alimento</th><th class="r">kcal</th><th class="r">Prot</th><th class="r">Carb</th>'+
+      '<th class="r">Grasa</th><th class="r">Porción</th><th class="r">En uso</th><th></th>'+
+      '</tr></thead><tbody>'+
+      lista.map(a=>'<tr>'+
+        '<td><b>'+esc(a.n)+'</b>'+(a.nota?'<div class="tiny dim">'+esc(a.nota)+'</div>':'')+'</td>'+
+        '<td class="r">'+a.kcal+'</td>'+
+        '<td class="r">'+a.prot+'</td>'+
+        '<td class="r">'+a.carb+'</td>'+
+        '<td class="r">'+a.grasa+'</td>'+
+        '<td class="r tiny dim">'+(a.sug?a.sug+' '+esc(a.u||'g'):'—')+'</td>'+
+        '<td class="r tiny '+(uso[a.id]?'':'dim')+'">'+(uso[a.id]||'—')+'</td>'+
+        '<td class="r"><button class="btn btn-gh btn-xs" data-act="alimedit" data-ali="'+esc(a.id)+'">'+
+          ic('edit',12)+' Editar</button></td>'+
+      '</tr>').join('')+
+      '</tbody></table></div>'+
+      '<div class="card-pad tiny dim" style="border-top:1px solid var(--line);line-height:1.6">'+
+      'Los valores son por <b>100 '+esc((lista[0]&&lista[0].u)||'g')+'</b>. La porción es la que '+
+      'entra sola al marcar el alimento en una dieta; después se puede cambiar socio por socio.</div></div>';
+  }
+  h+='</div>';
+  return h;
+};
+
+/* ═══════════════════════════════════════════════════════════
    SOCIO · MIS CALORÍAS
    Las apps de fuera hacen diecisiete pantallas de preguntas porque
    no saben nada de ti. Aquí el club ya tiene el sexo, la edad, la
@@ -5429,6 +5484,77 @@ const addD=n=>ymd(addDays(new Date(),n));
 const fld=M.fld,inp=M.inp,sel=M.sel;
 
 /* ─── editor de plan nutricional ────────────────────────── */
+/* Un alimento de la lista de la consulta. Los valores van por 100 g
+   porque es como vienen en las tablas y como Angelo los consulta; los
+   gramos de cada socio se ponen después, al armar su dieta. */
+M.alimento=function(id){
+  const N=window.CFNUT;
+  const ex=id?(DBX.db.alimentos||[]).find(a=>a.id===id):null;
+  const A0=ex?Object.assign({},ex):{id:'',cat:S.seg.ali||'carbo',n:'',u:'g',
+    kcal:'',prot:'',carb:'',grasa:'',sug:'',nota:'',orden:100};
+  /* en cuántas dietas se usa: retirar uno que está en uso deja huecos */
+  let usos=0;
+  (DBX.db.nutri||[]).forEach(p=>(p.days||[]).forEach(d=>(d.meals||[]).forEach(me=>
+    (me.items||[]).forEach(it=>{ if(it.a===A0.id) usos++; }))));
+
+  modal({title:ex?'Editar alimento':'Nuevo alimento',
+    sub:'Los valores son por 100 g del alimento',
+    body:'<div class="stack" style="gap:15px">'+
+      '<div class="grid g2" style="gap:13px">'+
+        fld('alN','Nombre',inp('alN',{ph:'Pechuga de pollo',val:A0.n}))+
+        fld('alC','Categoría',sel('alC',N.CATS.map(c=>[c[0],c[1]]),A0.cat))+
+      '</div>'+
+      '<div class="grid g4" style="gap:11px">'+
+        fld('alK','Calorías',inp('alK',{type:'number',min:1,max:950,val:A0.kcal}))+
+        fld('alP','Proteína (g)',inp('alP',{type:'number',step:'0.1',val:A0.prot}))+
+        fld('alB','Carbohidr. (g)',inp('alB',{type:'number',step:'0.1',val:A0.carb}))+
+        fld('alG','Grasa (g)',inp('alG',{type:'number',step:'0.1',val:A0.grasa}))+
+      '</div>'+
+      '<p class="tiny dim" id="alChk" style="margin:0"></p>'+
+      '<div class="grid g2" style="gap:13px">'+
+        fld('alS','Porción habitual (g)',inp('alS',{type:'number',min:1,max:3000,val:A0.sug||''}))+
+        fld('alO','Orden en la lista',inp('alO',{type:'number',val:A0.orden||100}))+
+      '</div>'+
+      fld('alNo','Nota para el socio',inp('alNo',{ph:'se pesa en crudo',val:A0.nota||''}))+
+      (usos?'<div class="card-pad" style="background:var(--warnd);border-radius:11px">'+
+        '<div class="tiny" style="color:#F5D08A">Este alimento está en '+usos+' comida'+(usos===1?'':'s')+
+        ' de dietas ya entregadas. Si lo retiras, esas comidas se quedan sin esa opción.</div></div>':'')+
+    '</div>',
+    foot:'<button class="btn btn-gh" data-close>Cancelar</button>'+
+         (ex?'<button class="btn btn-dg" id="alDel">Retirar de la lista</button>':'')+
+         '<button class="btn btn-pri" id="alSave">Guardar</button>',
+    onMount(ov){
+      const q=x=>$(x,ov);
+      function cuadra(){
+        const k=+q('#alK').value, pr=+q('#alP').value, cb=+q('#alB').value, gr=+q('#alG').value;
+        const sum=pr*4+cb*4+gr*9, d=sum-k;
+        q('#alChk').innerHTML = !k ? ''
+          : Math.abs(d)<=Math.max(25,k*0.12)
+            ? '<span style="color:var(--ok)">Los macros cuadran con las calorías ('+Math.round(sum)+' kcal).</span>'
+            : '<span style="color:var(--warn)">Los macros suman '+Math.round(sum)+' kcal, '+(d>0?'+':'')+
+              Math.round(d)+' respecto a las '+k+' que pusiste. Revísalo.</span>';
+      }
+      ['#alK','#alP','#alB','#alG'].forEach(x=>q(x).oninput=cuadra);
+      cuadra();
+      ov.querySelector('[data-close]').onclick=closeModal;
+      const del=q('#alDel');
+      if(del)del.onclick=()=>{
+        window.CFNET.empujar('cf_alimento',{d:{id:A0.id,quitar:'si'}},r=>toast(r.msg,'ok'));
+        closeModal();
+      };
+      q('#alSave').onclick=()=>{
+        const d={id:A0.id||'', cat:q('#alC').value, n:q('#alN').value.trim(), u:'g',
+          kcal:q('#alK').value, prot:q('#alP').value||0, carb:q('#alB').value||0,
+          grasa:q('#alG').value||0, sug:q('#alS').value||'', nota:q('#alNo').value.trim(),
+          orden:q('#alO').value||100};
+        if(!d.n){toast('Ponle nombre al alimento','bad');return;}
+        if(!(+d.kcal>0)){toast('Faltan las calorías por 100 g','bad');return;}
+        window.CFNET.empujar('cf_alimento',{d:d},r=>toast(r.msg,'ok'));
+        closeModal();
+      };
+    }});
+};
+
 M.planedit=function(mid){
   const list=DBX.db.members;
   mid=mid||(list[0]&&list[0].id);
@@ -5852,14 +5978,15 @@ const NAV={
     {k:'tarifas',n:'Planes',   i:'money', t:'Planes y precios',  s:'Qué vende el club y a qué precio'},
     {k:'panel',  n:'Estadísticas', i:'chart', t:'Estadísticas',  s:'Socios, ingresos, ocupación y asistencia'},
     {k:'cuentas',n:'Cuentas',      i:'user',  t:'Cuentas del club', s:'Quién entra al panel y con qué clave'},
-    /* El club ve también lo del nutricionista: la misma cuenta lo abarca todo.
-       Planes y Calculadora siguen en el código pero fuera del menú hasta que
-       el club los pida: basta con volver a listarlos aquí. */
+    /* El club ve también lo del nutricionista: la misma cuenta lo abarca todo. */
     {sec:'Consulta'},
     /* En el panel del club ya hay un «Socios»: aquí se llama por lo que trae,
        para que no salgan dos entradas con el mismo nombre. */
     {k:'pacientes',  n:'Cuerpo y dieta', i:'body',t:'Cuerpo y dieta',
-     s:'Medidas, composición y planes nutricionales'}
+     s:'Medidas, composición y planes nutricionales'},
+    {k:'planes',     n:'Dietas',      i:'leaf', t:'Dietas',      s:'Los planes nutricionales entregados'},
+    {k:'alimentos',  n:'Alimentos',   i:'note', t:'Alimentos',   s:'La lista de la que salen las opciones de cada comida'},
+    {k:'calculadora',n:'Calculadora', i:'bolt', t:'Calculadora', s:'Calorías y macros a partir de su valoración'}
   ],
   nutri:[
     /* La agenda va primero: lo pidió Alejandro. Es lo que Angelo y Meche
@@ -5868,13 +5995,16 @@ const NAV={
     {sec:'Día a día'},
     {k:'hoy',        n:'Agenda',      i:'clock',t:'Agenda del día', s:'Quién entrena a cada hora'},
     {sec:'Consulta'},
-    {k:'pacientes',  n:'Socios',      i:'users',t:'Socios',     s:'Cuerpo, dieta y a quién toca medir'}
+    {k:'pacientes',  n:'Socios',      i:'users',t:'Socios',     s:'Cuerpo, dieta y a quién toca medir'},
+    {k:'planes',     n:'Dietas',      i:'leaf', t:'Dietas',     s:'Los planes nutricionales que has entregado'},
+    {k:'alimentos',  n:'Alimentos',   i:'note', t:'Alimentos',  s:'Tu lista: de aquí salen las opciones de cada comida'},
+    {k:'calculadora',n:'Calculadora', i:'bolt', t:'Calculadora',s:'Calorías y macros a partir de su valoración'}
   ]
 };
 /* En el teléfono caben cinco. El resto vive en «Más». */
 const TABS={socio:['reservar','cuerpo','calorias','nutricion','progreso'],
             admin:['hoy','socios','riesgo','pacientes','mas'],
-            nutri:['hoy','pacientes']};
+            nutri:['hoy','pacientes','planes','alimentos','mas']};
 const MAS={n:'Más',i:'menu'};
 
 function navItems(role){return NAV[role].filter(x=>x.k);}
@@ -5920,8 +6050,9 @@ function topActions(role,route){
     if(route==='tarifas')return '<button class="btn btn-pri btn-sm" data-act="newtarifa">'+ic('plus',14)+' Nuevo plan</button>';
     return '';
   }
-  if(role==='nutri'){
+  if(role==='nutri'||role==='admin'){
     if(route==='planes')return '<button class="btn btn-pri btn-sm" data-act="planedit">'+ic('plus',14)+' Nuevo plan</button>';
+    if(route==='alimentos')return '<button class="btn btn-pri btn-sm" data-act="alimedit">'+ic('plus',14)+' Nuevo alimento</button>';
     if(route==='calculadora')return '<button class="btn btn-gh btn-sm" data-go="pacientes">Ver socios</button>';
     return '';
   }
@@ -6110,7 +6241,7 @@ function afterRender(){
 document.addEventListener('click',e=>{
   const t=e.target.closest&&e.target.closest('[data-go],[data-act],[data-k],[data-day],[data-filt],[data-bodymet],'+
     '[data-nutdow],[data-woday],[data-socf],[data-pacf],[data-chk],[data-w],[data-b],[data-wk],[data-rz],'+
-    '[data-mpd],[data-mpr],[data-mpw]');
+    '[data-mpd],[data-mpr],[data-mpw],[data-alicat]');
   if(!t)return;
   const g=n=>t.getAttribute(n);
 
@@ -6151,6 +6282,7 @@ document.addEventListener('click',e=>{
   if(g('data-woday')){S.seg.wo=g('data-woday');render();return;}
   if(g('data-socf')){S.seg.soc=g('data-socf');render();return;}
   if(g('data-pacf')){S.seg.pac=g('data-pacf');render();return;}
+  if(g('data-alicat')){S.seg.ali=g('data-alicat');render();return;}
 
   /* marcar alimento · solo el día de hoy, y queda guardado */
   if(g('data-chk')){
@@ -6441,6 +6573,7 @@ document.addEventListener('click',e=>{
   if(act==='renew'){M.renew(mid);return;}
   if(act==='measure'){M.measure(mid);return;}
   if(act==='planedit'){M.planedit(mid);return;}
+  if(act==='alimedit'){M.alimento(g('data-ali')||'');return;}
   if(act==='tarifa'){M.tarifa(g('data-k'));return;}
   if(act==='newtarifa'){M.tarifa(null);return;}
   if(act==='planview'){M.planview(g('data-p'));return;}
