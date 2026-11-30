@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202611300400';</script>
+<script>var CF_VERSION = '202611300630';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -5420,6 +5420,7 @@ M.measure=function(mid){
   };
   modal({wide:true,title:'Nueva valoración',sub:'Los datos aparecen al instante en la app del socio',
     body:'<div class="grid" style="gap:15px">'+
+      '<div id="mvRetoma"></div>'+
       '<div class="grid g2" style="gap:14px">'+
         fld('mvM','Socio',sel('mvM',list.map(x=>[x.id,x.name+' · '+ident(x)]),mid))+
         fld('mvD','Fecha',inp('mvD',{type:'date',val:today()}))+'</div>'+
@@ -5453,10 +5454,12 @@ M.measure=function(mid){
         fld('mvTh','Muslo medio',inp('mvTh',{type:'number',step:'0.1',val:ant('cMus','thigh')}))+
         fld('mvCa','Pierna',inp('mvCa',{type:'number',step:'0.1',val:ant('cPie','calf')}))+
       '</div></div>'+
+      '<div class="card card-pad" id="mvFalta" style="background:var(--bg2)"></div>'+
       '<div class="card card-pad" id="mvCalc" style="background:var(--bg2)"></div>'+
       fld('mvN','Nota para el socio','<textarea class="inp" id="mvN" rows="3" placeholder="Qué ves y qué toca ajustar"></textarea>')+
     '</div>',
-    foot:'<button class="btn btn-gh" data-close>Cancelar</button>'+
+    foot:'<span class="tiny dim" id="mvPie" style="flex:1;min-width:0;text-align:left"></span>'+
+         '<button class="btn btn-gh" data-close>Cerrar</button>'+
          '<button class="btn btn-pri" id="mvSave">Guardar valoración</button>',
     onMount(ov){
       /* ── los pliegues: densidad y % de grasa, en vivo ── */
@@ -5513,34 +5516,149 @@ M.measure=function(mid){
         .forEach(s2=>{const e=$(s2,ov); if(e){e.oninput=upd;e.onchange=upd;}});
       upd();
 
-      /* ── el borrador de la valoración ──
-         Aquí el botón se queda: una valoración a medio tomar no debe
-         entrar en el historial del socio, porque le torcería la curva de
-         peso y el ritmo que calcula su app. Pero lo escrito no se pierde:
-         se guarda en el teléfono según se escribe y vuelve a salir si la
-         ventana se cierra sin querer. */
+      /* ───────── tomar medidas se interrumpe ─────────
+         A Angelo le suena el teléfono, entra alguien, o se cierra la
+         ventana sin querer. Lo escrito se queda en su teléfono según lo
+         escribe, y al volver se le dice por dónde iba. El botón se queda
+         porque una valoración a medio tomar no debe entrar en el
+         historial del socio —le torcería la curva de peso y el ritmo que
+         calcula su app—, pero antes de guardar se le avisa exactamente
+         de qué va a faltar y qué no va a ver el socio. */
       const LLAVEV='clubfitness.valoracion.'+(mid||'x');
       const CAMPOS=['#mvM','#mvD','#mvW','#mvH','#mvPT','#mvPB','#mvPS','#mvPI',
                     '#mvBF','#mvMM','#mvWa','#mvHi','#mvAr','#mvArF','#mvTh','#mvCa','#mvN'];
+      let armado=false, huboCambio=false;
       function guardaBorrador(){
-        const d={};
-        CAMPOS.forEach(k=>{const e=$(k,ov); if(e&&e.value!=='')d[k]=e.value;});
-        try{ Object.keys(d).length ? localStorage.setItem(LLAVEV,JSON.stringify(d))
-                                   : localStorage.removeItem(LLAVEV); }catch(e){}
+        if(!huboCambio)return;      /* nada escrito todavía: no hay borrador */
+        /* se guardan TODOS los campos, también los que dejó vacíos. Si solo
+           se guardaran los llenos, al volver reaparecerían con los valores
+           de la toma anterior y parecería que ya los tomó. */
+        const d={_cuando:Date.now()};
+        CAMPOS.forEach(k=>{const e=$(k,ov); if(e)d[k]=e.value;});
+        try{ localStorage.setItem(LLAVEV,JSON.stringify(d)); }catch(e){}
       }
+      /* qué falta y, sobre todo, qué deja de ver el socio por ello */
+      function queFalta(){
+        const v=k=>{const e=$(k,ov); return e&&e.value!==''?+e.value:null;};
+        const f=[];
+        if(!v('#mvH')) f.push({q:'La talla',p:'sin ella no hay IMC',duro:true});
+        if(!v('#mvW')) f.push({q:'El peso',p:'es lo primero que mira el socio',duro:true});
+        const pl=['#mvPT','#mvPB','#mvPS','#mvPI'];
+        const nom={'#mvPT':'tríceps','#mvPB':'bíceps','#mvPS':'subescapular','#mvPI':'cresta ilíaca'};
+        const sinPl=pl.filter(k=>!v(k));
+        if(sinPl.length===4 && !v('#mvBF'))
+          f.push({q:'Los cuatro pliegues',
+                  p:'sin ellos el socio no verá su % de grasa, ni sus kilos de grasa, ni su masa magra'});
+        else if(sinPl.length)
+          f.push({q:'Pliegues: '+sinPl.map(k=>nom[k]).join(', '),
+                  p:'con uno que falte, la fórmula no sale y no habrá % de grasa'});
+        const per=[['#mvWa','cintura'],['#mvHi','cadera'],['#mvAr','brazo'],
+                   ['#mvArF','brazo flexionado'],['#mvTh','muslo'],['#mvCa','pierna']];
+        const sinPer=per.filter(x=>!v(x[0]));
+        if(sinPer.length===6) f.push({q:'Los perímetros',p:'no podrá comparar medidas con la toma anterior',
+                                      blando:true});
+        else if(sinPer.length) f.push({q:'Perímetros: '+sinPer.map(x=>x[1]).join(', '),
+                                       p:'esos no se podrán comparar',blando:true});
+        return f;
+      }
+      function revisar(){
+        const f=queFalta();
+        const caja=$('#mvFalta',ov);
+        const duros=f.filter(x=>x.duro).length;
+        const serios=f.filter(x=>!x.blando);
+        if(caja){
+          caja.innerHTML = !f.length
+            ? '<div class="row nw" style="gap:9px;align-items:flex-start">'+
+              '<span style="color:var(--ok);flex:none">'+ic('check',15)+'</span>'+
+              '<div class="tiny" style="line-height:1.6">Está completa. El socio verá todo: peso, IMC, '+
+              'porcentaje de grasa, masa magra y sus perímetros.</div></div>'
+            : '<p class="eyebrow" style="margin-bottom:10px">Falta por tomar</p>'+
+              '<div class="grid" style="gap:8px">'+f.map(x=>
+                '<div class="row nw" style="gap:9px;align-items:flex-start">'+
+                '<span style="color:'+(x.blando?'var(--dim)':'var(--warn)')+';flex:none;margin-top:1px">'+
+                  ic(x.blando?'note':'alert',14)+'</span>'+
+                '<div class="tiny" style="line-height:1.55"><b>'+esc(x.q)+'</b>'+
+                  '<span class="dim"> · '+esc(x.p)+'</span></div></div>').join('')+'</div>';
+        }
+        const b=$('#mvSave',ov), pie=$('#mvPie',ov);
+        if(b){
+          armado=false;
+          b.className='btn '+(serios.length?'btn-gh':'btn-pri');
+          b.textContent = duros ? 'Faltan datos obligatorios'
+                        : serios.length ? 'Guardar aunque falten datos'
+                        : 'Guardar valoración';
+          b.disabled = duros>0;
+        }
+        if(pie) pie.textContent = f.length
+          ? 'Lo que escribas se queda aquí aunque cierres.'
+          : 'Lo que escribas se queda aquí aunque cierres. Todo listo.';
+      }
+      /* al volver: se dice por dónde iba, sin tocar lo que ya hay escrito */
       (function(){
         let d=null; try{ d=JSON.parse(localStorage.getItem(LLAVEV)||'null'); }catch(e){}
-        if(d){
-          let puso=false;
-          Object.keys(d).forEach(k=>{const e=$(k,ov); if(e&&!e.value){e.value=d[k];puso=true;}});
-          if(puso){ upd(); toast('Recuperado lo que habías empezado a escribir','info'); }
-        }
+        if(!d)return;
+        /* el borrador MANDA sobre lo que la ventana trae puesto de la toma
+           anterior: eso son valores de hace meses, y esto es lo que él
+           estaba escribiendo hace un rato */
+        let puso=0;
+        Object.keys(d).forEach(k=>{ if(k==='_cuando')return;
+          const e=$(k,ov); if(e&&e.value!==d[k]){e.value=d[k];puso++;} });
+        if(!puso)return;
+        const cuando=(function(){
+          if(!d._cuando)return null;
+          const min=Math.round((Date.now()-d._cuando)/60000);
+          if(min<2)   return 'hace un momento';
+          if(min<60)  return 'hace '+min+' minutos';
+          const h=Math.round(min/60);
+          if(h<24)    return 'hace '+h+(h===1?' hora':' horas');
+          const dd=Math.round(h/24);
+          return 'hace '+dd+(dd===1?' día':' días');
+        })();
+        const caja=$('#mvRetoma',ov);
+        if(caja) caja.innerHTML='<div class="card-pad" style="background:var(--warnd);border-radius:11px">'+
+          '<div class="row btw" style="gap:11px">'+
+          '<div class="tiny" style="color:#F5D08A;line-height:1.6;flex:1;min-width:0">'+
+            '<b>Seguimos donde lo dejaste.</b> Esta valoración se quedó a medias'+
+            (cuando?' '+esc(cuando):'')+' y lo que habías escrito sigue aquí.</div>'+
+          '<button class="btn btn-gh btn-xs" id="mvLimpiar" style="flex:none">Empezar de cero</button>'+
+          '</div></div>';
+        const lim=$('#mvLimpiar',ov);
+        if(lim) lim.onclick=()=>{
+          try{ localStorage.removeItem(LLAVEV); }catch(e){}
+          closeModal(); setTimeout(()=>M.measure(mid),60);
+        };
+        upd();
       })();
-      ov.addEventListener('input',guardaBorrador);
-      ov.addEventListener('change',guardaBorrador);
+      ov.addEventListener('input',()=>{huboCambio=true;guardaBorrador();revisar();});
+      ov.addEventListener('change',()=>{huboCambio=true;guardaBorrador();revisar();});
+      /* Si cambia de socio a mitad, lo escrito es del socio anterior: se
+         guarda bajo el suyo y se vuelve a abrir con el del nuevo. Antes
+         se quedaba todo bajo el primero y al volver salía en la ficha
+         equivocada. */
+      (function(){
+        const selSoc=$('#mvM',ov); if(!selSoc)return;
+        selSoc.addEventListener('change',()=>{
+          const otro=selSoc.value;
+          if(otro===mid)return;
+          selSoc.value=mid; guardaBorrador();   /* lo escrito se queda donde es */
+          closeModal(); setTimeout(()=>M.measure(otro),60);
+        });
+      })();
+      revisar();
 
       ov.querySelector('[data-close]').onclick=closeModal;
       ov.querySelector('#mvSave').onclick=()=>{
+        /* si falta algo, el primer toque avisa y el segundo guarda: así
+           nadie publica media valoración sin enterarse */
+        const f=queFalta().filter(x=>!x.blando);
+        if(f.length && !armado){
+          armado=true;
+          const b=$('#mvSave',ov);
+          b.className='btn btn-dg';
+          b.textContent='Sí, guardar así';
+          toast('El socio no verá: '+f.map(x=>x.q.toLowerCase()).join(' · '),'bad');
+          return;
+        }
         /* los campos del % a mano desaparecen cuando hay pliegues */
         const g=s2=>{const e=$(s2,ov); if(!e)return null;
                      const v=e.value; return v===''?null:+v;};
@@ -5961,6 +6079,16 @@ M.planedit=function(mid){
         reloj=setTimeout(guardarYa,700);
       }
       M._guardarDieta=guardar;          /* lo usan los manejadores de abajo */
+      /* cambiar de socio a mitad: lo escrito es del anterior */
+      (function(){
+        const selSoc=q('#peM'); if(!selSoc)return;
+        selSoc.addEventListener('change',()=>{
+          const otro=selSoc.value;
+          if(otro===mid)return;
+          selSoc.value=mid; guardarYa();
+          closeModal(); setTimeout(()=>M.planedit(otro),60);
+        });
+      })();
       ['#peM','#peT','#peO','#peK','#peP','#peC','#peF','#peW','#peS','#peE','#peN']
         .forEach(x=>{const e=q(x); if(e){e.oninput=((v)=>()=>{if(v)v();guardar();})(e.oninput);
                                         e.onchange=()=>guardar();}});
