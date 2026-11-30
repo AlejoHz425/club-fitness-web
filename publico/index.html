@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202611290230';</script>
+<script>var CF_VERSION = '202611290500';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -409,6 +409,12 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;bac
 .ag-hora b{font-size:36px;font-weight:400;letter-spacing:-.02em;line-height:.95;
   background:var(--chrome);-webkit-background-clip:text;background-clip:text;
   color:transparent}
+/* Los grupos de una comida —Carbohidratos, Proteínas, Fruta…— se leen
+   como las horas de la agenda: fuente de titular y el cromado de la
+   marca. Iban en 10px con mucho espaciado y no se leían. */
+.cat-h{font-family:var(--f-d);font-size:25px;font-weight:400;letter-spacing:-.015em;
+  line-height:1;margin:0;background:var(--chrome);-webkit-background-clip:text;
+  background-clip:text;color:transparent}
 .ag-hora i{font-size:12.5px;font-weight:700;font-style:normal;color:var(--muted);
   letter-spacing:.07em}
 .ag-quien{flex:1;min-width:0}
@@ -852,6 +858,7 @@ td.r,th.r{text-align:right}
   /* en el teléfono la hora sigue mandando, con un punto menos para que
      «12:00 PM» no le robe sitio a los cupos */
   .ag-h{gap:11px;padding:12px 14px}
+  .cat-h{font-size:21px}
   .ag-hora b{font-size:33px}
 
   .tbl-wrap{-webkit-overflow-scrolling:touch;position:relative}
@@ -1207,7 +1214,7 @@ const PLANS = {
    que manda el servidor en cuanto alguien entra. */
 function buildSeed(){
   return {v:SEED_V,builtOn:today(),touched:false,
-          members:[],classes:[],bookings:[],blocks:[],meas:[],nutri:[],alimentos:[],workouts:[],
+          members:[],classes:[],bookings:[],blocks:[],meas:[],nutri:[],alimentos:[],comido:{},workouts:[],
           water:{},adh:{},checks:{},news:[],photos:{},notes:[]};
 }
 
@@ -1377,6 +1384,8 @@ function aplicar(p){
   db.noRepes = p.noRepes||[];
   db.news   = db.news||[];
   db.water  = db.water||{};  db.adh=db.adh||{};
+  /* lo que el socio dice que lleva comido hoy, para la cuenta de calorías */
+  db.comido = db.comido||{};
   db.photos = db.photos||{}; db.checks=db.checks||{};
   db.notes  = db.notes||[];  db.workouts=db.workouts||[];
   /* un cambio de hora al día: el servidor lleva la cuenta */
@@ -3180,8 +3189,8 @@ V.nutricion=function(u){
       '<span class="meal-k">'+(rg.lo===rg.hi?rg.lo:rg.lo+'–'+rg.hi)+' kcal</span></div>'+
       '<div class="meal-b">'+(grupos.length?grupos.map(gr=>
         '<div style="padding:11px 14px;border-top:1px solid var(--line)">'+
-          '<div class="row btw" style="margin-bottom:7px">'+
-            '<p class="eyebrow" style="margin:0">'+esc(gr.nombre)+'</p>'+
+          '<div class="row btw" style="margin-bottom:9px">'+
+            '<p class="cat-h">'+esc(gr.nombre)+'</p>'+
             (gr.opciones.length>1?'<span class="tiny dim">elige una</span>':'')+'</div>'+
           gr.opciones.map(o=>{
             const key=mi+'-'+o.i, on=!!marcas[key];
@@ -4595,7 +4604,70 @@ V.calorias=function(u){
     H+='</div>';
   }
 
-  /* ── 4 · con qué se calculó ── */
+  /* ── 4 · la cuenta de lo que lleva comido ──
+     «Mis calorías» dice cuánto tiene que comer; esto dice cuánto lleva.
+     Sale de la misma lista que usa Angelo, así que los números de los dos
+     salen de la misma tabla y no de dos sitios distintos. */
+  (function(){
+    const hoyK=m.id+'|'+today();
+    const log=(DBX.db.comido[hoyK]||[]);
+    const t={kcal:0,prot:0,carb:0,grasa:0};
+    log.forEach(x=>{const c=N.cuenta(x.a,x.g);
+      t.kcal+=c.kcal; t.prot+=c.prot; t.carb+=c.carb; t.grasa+=c.grasa;});
+    t.prot=Math.round(t.prot); t.carb=Math.round(t.carb); t.grasa=Math.round(t.grasa);
+    const quedan=r.kcal-t.kcal;
+    const cat=S.seg.com||'carbo';
+    const lista=(DBX.db.alimentos||[]).filter(a=>a.cat===cat)
+      .sort((a,b)=>(a.orden||100)-(b.orden||100));
+
+    H+='<div class="card card-pad" data-ancla="mpcom">'+
+      '<div class="sec-h" style="margin-bottom:15px"><div><h3>Lo que llevas comido hoy</h3>'+
+        '<p>Marca lo que comiste y pon los gramos. La cuenta se hace sola.</p></div></div>';
+
+    /* el marcador */
+    H+='<div class="row nw" style="gap:18px;align-items:center;flex-wrap:wrap;margin-bottom:17px">'+
+      G.ring(r.kcal?clamp(t.kcal/r.kcal*100,0,100):0,{sz:104,sw:9,label:t.kcal,sub:'de '+r.kcal+' kcal'})+
+      '<div style="flex:1;min-width:180px">'+
+        '<div style="font-size:19px;font-weight:800;letter-spacing:-.025em;margin-bottom:4px">'+
+          (quedan>=0 ? 'Te quedan '+quedan+' kcal' : 'Te pasaste '+Math.abs(quedan)+' kcal')+'</div>'+
+        '<p class="tiny mut" style="margin:0;line-height:1.6">'+esc(
+          quedan>=0 ? 'Puedes repartirlas en lo que te falte del día.'
+                    : 'No pasa nada por un día. Mañana se vuelve a empezar.')+'</p>'+
+      '</div></div>'+
+      '<div class="grid" style="gap:13px;margin-bottom:17px">'+
+      [['Proteína',t.prot,r.prot],['Carbohidratos',t.carb,r.carb],['Grasas',t.grasa,r.fat]].map(x=>
+        '<div class="macro"><div class="macro-top"><span class="macro-n">'+esc(x[0])+'</span>'+
+        '<span class="macro-v">'+x[1]+' <em>/ '+x[2]+' g</em></span></div>'+
+        meterBar(x[2]?clamp(x[1]/x[2]*100,0,100):0)+'</div>').join('')+
+      '</div>';
+
+    /* lo ya apuntado */
+    if(log.length){
+      H+='<div style="margin-bottom:15px">'+log.map((x,i)=>{
+        const a=N.alimento(x.a)||{n:'—',u:'g'};
+        return '<div class="row nw" style="gap:9px;padding:7px 0;border-bottom:1px solid var(--line)">'+
+          '<span class="tiny" style="flex:1;min-width:0">'+esc(a.n)+'</span>'+
+          '<input class="inp" data-comg="'+i+'" type="number" min="1" max="3000" value="'+(+x.g||'')+
+            '" style="width:76px;padding:6px 8px;font-size:13px">'+
+          '<span class="tiny dim" style="width:14px">'+esc(a.u||'g')+'</span>'+
+          '<span class="tiny" style="width:64px;text-align:right">'+N.cuenta(x.a,x.g).kcal+' kcal</span>'+
+          '<button class="x" data-comdel="'+i+'" aria-label="Quitar">'+ic('x',13)+'</button>'+
+          '</div>';
+      }).join('')+'</div>';
+    }else{
+      H+='<div class="tiny dim" style="margin-bottom:15px;line-height:1.6">'+
+        'Todavía no has apuntado nada. Toca un alimento de aquí abajo.</div>';
+    }
+
+    /* el buscador por categoría */
+    H+='<div class="seg scroll-x" style="margin-bottom:10px">'+N.CATS.map(c=>
+      '<button class="'+(cat===c[0]?'on':'')+'" data-comcat="'+c[0]+'">'+esc(c[1])+'</button>').join('')+'</div>'+
+      '<div class="row" style="gap:5px">'+lista.map(a=>
+      '<button class="btn btn-gh btn-xs" data-comadd="'+esc(a.id)+'">'+esc(a.n)+'</button>').join('')+'</div>'+
+    '</div>';
+  })();
+
+  /* ── 5 · con qué se calculó ── */
   H+='<div class="card card-pad" data-ancla="mpdatos">'+
     '<p class="eyebrow" style="margin-bottom:13px">Con qué se calculó</p>'+
     '<div class="grid" style="gap:11px">'+
@@ -5565,7 +5637,7 @@ M.planedit=function(mid){
     start:today(),end:addD(42),by:(S.user&&S.user.name)||'Nutricionista',note:'',
     days:[{d:'Todos los días',dows:[1,2,3,4,5,6,0],meals:[{n:'Comida 1',t:'07:00',items:[]}]}]
   };
-  let dayIdx=0;
+  let dayIdx=0, mealIdx=0;
 
   modal({wide:true,title:ex?'Editar plan nutricional':'Nuevo plan nutricional',
     sub:'El socio lo ve en su app en cuanto guardas',
@@ -5621,7 +5693,8 @@ M.planedit=function(mid){
       function tabs(){
         q('#peTabs').innerHTML=P.days.map((d,i)=>'<button class="'+(i===dayIdx?'on':'')+
           '" data-pd="'+i+'">'+esc(d.d)+'</button>').join('');
-        q('#peTabs').querySelectorAll('[data-pd]').forEach(b=>b.onclick=()=>{dayIdx=+b.getAttribute('data-pd');tabs();day();});
+        q('#peTabs').querySelectorAll('[data-pd]').forEach(b=>b.onclick=()=>{
+          dayIdx=+b.getAttribute('data-pd'); mealIdx=0; tabs(); day();});
       }
       function day(){
         const d=P.days[dayIdx];
@@ -5636,12 +5709,27 @@ M.planedit=function(mid){
               ' style="min-width:52px"'+(usados[dw]!=null?' title="Ya lo cubre: '+esc(usados[dw])+'"':'')+'>'+
               C.DOW[dw]+(usados[dw]!=null?' <span style="opacity:.5">•</span>':'')+'</button>').join('')+'</div>'+
             '<div class="row" style="gap:9px">'+
-              '<button class="btn btn-gh btn-sm" id="peAddMeal">'+ic('plus',13)+' Comida</button>'+
               (P.days.length>1?'<button class="btn btn-dg btn-sm" id="peDelDay">Quitar grupo</button>':'')+
               '<span class="tiny dim" id="peDowWarn" style="flex:1;min-width:0"></span>'+
             '</div>'+
           '</div>'+
+          /* Las comidas se arman de una en una: la que se está armando va
+             abierta y las demás, achicadas a una línea. Antes salían las
+             cuatro desplegadas y la pantalla se hacía interminable. */
           '<div class="grid" style="gap:10px">'+d.meals.map((me,mi)=>{
+            if(mi!==mealIdx){
+              const r0=N.rangoKcal(me.items), g0=N.porCategoria(me.items).length;
+              return '<div class="meal" data-pm="'+mi+'" style="cursor:pointer">'+
+                '<div class="meal-h" style="gap:11px">'+
+                  '<span class="meal-time">'+esc(me.t)+'</span>'+
+                  '<span class="meal-n">'+esc(me.n||('Comida '+(mi+1)))+'</span>'+
+                  '<span class="tiny dim" style="flex:1;min-width:0">'+
+                    (g0?g0+' grupo'+(g0===1?'':'s'):'todavía sin opciones')+'</span>'+
+                  (r0.hi?'<span class="meal-k">'+(r0.lo===r0.hi?r0.lo:r0.lo+'–'+r0.hi)+' kcal</span>':'')+
+                  '<span style="color:var(--dim);flex:none">'+ic('right',15)+'</span>'+
+                '</div></div>';
+            }
+            return (function(){
             const rg=N.rangoKcal(me.items);
             return '<div class="meal"><div class="meal-h" style="gap:9px">'+
               '<input class="inp" data-mt="'+mi+'" value="'+esc(me.t)+'" style="width:84px;padding:7px 9px;font-size:13px">'+
@@ -5654,8 +5742,8 @@ M.planedit=function(mid){
               if(!lista.length)return '';
               const puestos=me.items.map((it,ii)=>({it,ii})).filter(x=>x.it.c===ct[0]);
               return '<div style="padding:11px 13px;border-top:1px solid var(--line)">'+
-                '<div class="row btw" style="margin-bottom:8px">'+
-                  '<p class="eyebrow" style="margin:0">'+esc(ct[1])+'</p>'+
+                '<div class="row btw" style="margin-bottom:9px">'+
+                  '<p class="cat-h">'+esc(ct[1])+'</p>'+
                   '<span class="tiny dim">'+(puestos.length
                       ? 'el socio elige una de '+puestos.length
                       : 'sin opciones')+'</span></div>'+
@@ -5676,7 +5764,17 @@ M.planedit=function(mid){
                 }).join('')+
               '</div>';
             }).join('')+
-            '</div></div>';}).join('')+'</div>'+
+            '</div>'+
+            /* al terminar una comida, se achica sola y se abre la siguiente */
+            '<div class="card-pad" style="border-top:1px solid var(--line);text-align:right">'+
+              '<button class="btn btn-gh btn-sm" data-pmfin="'+mi+'">'+
+                (mi<d.meals.length-1
+                  ? ic('check',13)+' Listo · pasar a '+esc(d.meals[mi+1].n||('Comida '+(mi+2)))
+                  : ic('check',13)+' Listo, achicar')+'</button>'+
+            '</div>'+
+            '</div>';})();}).join('')+'</div>'+
+          '<div style="margin-top:11px"><button class="btn btn-gh btn-sm" id="peAddMeal">'+
+            ic('plus',13)+' Añadir otra comida</button></div>'+
           (function(){
             const r=d.meals.reduce((a,me)=>{const x=N.rangoKcal(me.items);return {lo:a.lo+x.lo,hi:a.hi+x.hi};},{lo:0,hi:0});
             if(!r.hi)return '';
@@ -5715,12 +5813,30 @@ M.planedit=function(mid){
           P.days.forEach(g=>{if(g.dows)g.d=window.CFV.dowLabel(g.dows);});
           tabs();day();
         });
-        q('#peAddMeal').onclick=()=>{d.meals.push({n:'Comida '+(d.meals.length+1),t:'12:00',items:[]});day();};
+        q('#peAddMeal').onclick=()=>{
+          d.meals.push({n:'Comida '+(d.meals.length+1),t:'12:00',items:[]});
+          mealIdx=d.meals.length-1; day();
+        };
+        $$('[data-pm]',ov).forEach(e=>e.onclick=()=>{mealIdx=+e.getAttribute('data-pm');day();});
+        $$('[data-pmfin]',ov).forEach(e=>e.onclick=()=>{
+          const mi=+e.getAttribute('data-pmfin');
+          mealIdx = mi<d.meals.length-1 ? mi+1 : -1;   /* -1: todas achicadas */
+          day();
+        });
         const dd=q('#peDelDay');
         if(dd)dd.onclick=()=>{P.days.splice(dayIdx,1);dayIdx=0;tabs();day();};
         $$('[data-mt]',ov).forEach(e=>e.oninput=()=>{d.meals[+e.getAttribute('data-mt')].t=e.value;});
-        $$('[data-mn]',ov).forEach(e=>e.oninput=()=>{d.meals[+e.getAttribute('data-mn')].n=e.value;});
-        $$('[data-dm]',ov).forEach(e=>e.onclick=()=>{d.meals.splice(+e.getAttribute('data-dm'),1);day();});
+        $$('[data-mn]',ov).forEach(e=>e.oninput=()=>{
+          const mi=+e.getAttribute('data-mn');
+          d.meals[mi].n=e.value;
+          const t=ov.querySelector('[data-pm="'+mi+'"]');
+          if(t)t.textContent=e.value||('Comida '+(mi+1));   /* sin repintar: no se pierde el teclado */
+        });
+        $$('[data-dm]',ov).forEach(e=>e.onclick=()=>{
+          d.meals.splice(+e.getAttribute('data-dm'),1);
+          if(mealIdx>=d.meals.length)mealIdx=Math.max(0,d.meals.length-1);
+          day();
+        });
         const pair=a=>a.split(',').map(Number);
         /* marcar o desmarcar un alimento de la lista */
         $$('[data-chip]',ov).forEach(e=>e.onclick=()=>{
@@ -5750,7 +5866,7 @@ M.planedit=function(mid){
         });
       }
       q('#peAddDay').onclick=()=>{P.days.push({d:'Sin días asignados',dows:[],meals:[{n:'Comida 1',t:'08:00',items:[]}]});
-        dayIdx=P.days.length-1;tabs();day();};
+        dayIdx=P.days.length-1;mealIdx=0;tabs();day();};
       tabs();day();
 
       ov.querySelector('[data-close]').onclick=closeModal;
@@ -5985,8 +6101,7 @@ const NAV={
     {k:'pacientes',  n:'Cuerpo y dieta', i:'body',t:'Cuerpo y dieta',
      s:'Medidas, composición y planes nutricionales'},
     {k:'planes',     n:'Dietas',      i:'leaf', t:'Dietas',      s:'Los planes nutricionales entregados'},
-    {k:'alimentos',  n:'Alimentos',   i:'note', t:'Alimentos',   s:'La lista de la que salen las opciones de cada comida'},
-    {k:'calculadora',n:'Calculadora', i:'bolt', t:'Calculadora', s:'Calorías y macros a partir de su valoración'}
+    {k:'alimentos',  n:'Alimentos',   i:'note', t:'Alimentos',   s:'La lista de la que salen las opciones de cada comida'}
   ],
   nutri:[
     /* La agenda va primero: lo pidió Alejandro. Es lo que Angelo y Meche
@@ -5997,14 +6112,13 @@ const NAV={
     {sec:'Consulta'},
     {k:'pacientes',  n:'Socios',      i:'users',t:'Socios',     s:'Cuerpo, dieta y a quién toca medir'},
     {k:'planes',     n:'Dietas',      i:'leaf', t:'Dietas',     s:'Los planes nutricionales que has entregado'},
-    {k:'alimentos',  n:'Alimentos',   i:'note', t:'Alimentos',  s:'Tu lista: de aquí salen las opciones de cada comida'},
-    {k:'calculadora',n:'Calculadora', i:'bolt', t:'Calculadora',s:'Calorías y macros a partir de su valoración'}
+    {k:'alimentos',  n:'Alimentos',   i:'note', t:'Alimentos',  s:'Tu lista: de aquí salen las opciones de cada comida'}
   ]
 };
 /* En el teléfono caben cinco. El resto vive en «Más». */
 const TABS={socio:['reservar','cuerpo','calorias','nutricion','progreso'],
             admin:['hoy','socios','riesgo','pacientes','mas'],
-            nutri:['hoy','pacientes','planes','alimentos','mas']};
+            nutri:['hoy','pacientes','planes','alimentos']};
 const MAS={n:'Más',i:'menu'};
 
 function navItems(role){return NAV[role].filter(x=>x.k);}
@@ -6241,7 +6355,7 @@ function afterRender(){
 document.addEventListener('click',e=>{
   const t=e.target.closest&&e.target.closest('[data-go],[data-act],[data-k],[data-day],[data-filt],[data-bodymet],'+
     '[data-nutdow],[data-woday],[data-socf],[data-pacf],[data-chk],[data-w],[data-b],[data-wk],[data-rz],'+
-    '[data-mpd],[data-mpr],[data-mpw],[data-alicat]');
+    '[data-mpd],[data-mpr],[data-mpw],[data-alicat],[data-comcat],[data-comadd],[data-comdel]');
   if(!t)return;
   const g=n=>t.getAttribute(n);
 
@@ -6283,6 +6397,18 @@ document.addEventListener('click',e=>{
   if(g('data-socf')){S.seg.soc=g('data-socf');render();return;}
   if(g('data-pacf')){S.seg.pac=g('data-pacf');render();return;}
   if(g('data-alicat')){S.seg.ali=g('data-alicat');render();return;}
+  /* la cuenta de lo que lleva comido el socio */
+  if(g('data-comcat')){S.seg.com=g('data-comcat');render();return;}
+  if(g('data-comadd')||g('data-comdel')){
+    const k=S.user.id+'|'+today();
+    const log=(DBX.db.comido[k]||[]).slice();
+    if(g('data-comadd')){
+      const a=(DBX.db.alimentos||[]).find(x=>x.id===g('data-comadd'));
+      if(!a)return;
+      log.push({a:a.id,g:a.sug||100});
+    }else log.splice(+g('data-comdel'),1);
+    DBX.db.comido[k]=log; DBX.save(); render(); return;
+  }
 
   /* marcar alimento · solo el día de hoy, y queda guardado */
   if(g('data-chk')){
@@ -6602,6 +6728,12 @@ document.addEventListener('change',e=>{
   }
   /* peso y talla escritos a mano por un socio que aún no tiene valoración:
      se quedan en su teléfono y no tocan la ficha del club */
+  if(t.matches&&t.matches('[data-comg]')){
+    const k=S.user.id+'|'+today();
+    const log=(DBX.db.comido[k]||[]).slice();
+    const i=+t.getAttribute('data-comg');
+    if(log[i]){ log[i].g=+t.value||0; DBX.db.comido[k]=log; DBX.save(); render(); }
+  }
   if(t.matches&&t.matches('[data-mpi]')){
     const k=t.getAttribute('data-mpi')==='W'?'mpW':'mpH';
     const v=parseFloat(t.value);
