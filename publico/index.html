@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202611290500';</script>
+<script>var CF_VERSION = '202611300400';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -5512,6 +5512,33 @@ M.measure=function(mid){
       ['#mvW','#mvH','#mvM','#mvPT','#mvPB','#mvPS','#mvPI']
         .forEach(s2=>{const e=$(s2,ov); if(e){e.oninput=upd;e.onchange=upd;}});
       upd();
+
+      /* ── el borrador de la valoración ──
+         Aquí el botón se queda: una valoración a medio tomar no debe
+         entrar en el historial del socio, porque le torcería la curva de
+         peso y el ritmo que calcula su app. Pero lo escrito no se pierde:
+         se guarda en el teléfono según se escribe y vuelve a salir si la
+         ventana se cierra sin querer. */
+      const LLAVEV='clubfitness.valoracion.'+(mid||'x');
+      const CAMPOS=['#mvM','#mvD','#mvW','#mvH','#mvPT','#mvPB','#mvPS','#mvPI',
+                    '#mvBF','#mvMM','#mvWa','#mvHi','#mvAr','#mvArF','#mvTh','#mvCa','#mvN'];
+      function guardaBorrador(){
+        const d={};
+        CAMPOS.forEach(k=>{const e=$(k,ov); if(e&&e.value!=='')d[k]=e.value;});
+        try{ Object.keys(d).length ? localStorage.setItem(LLAVEV,JSON.stringify(d))
+                                   : localStorage.removeItem(LLAVEV); }catch(e){}
+      }
+      (function(){
+        let d=null; try{ d=JSON.parse(localStorage.getItem(LLAVEV)||'null'); }catch(e){}
+        if(d){
+          let puso=false;
+          Object.keys(d).forEach(k=>{const e=$(k,ov); if(e&&!e.value){e.value=d[k];puso=true;}});
+          if(puso){ upd(); toast('Recuperado lo que habías empezado a escribir','info'); }
+        }
+      })();
+      ov.addEventListener('input',guardaBorrador);
+      ov.addEventListener('change',guardaBorrador);
+
       ov.querySelector('[data-close]').onclick=closeModal;
       ov.querySelector('#mvSave').onclick=()=>{
         /* los campos del % a mano desaparecen cuando hay pliegues */
@@ -5532,6 +5559,7 @@ M.measure=function(mid){
           waist:g('#mvWa'),hip:g('#mvHi'),arm:g('#mvAr'),armF:g('#mvArF'),
           thigh:g('#mvTh'),calf:g('#mvCa'),
           by:(window.CFS.user&&window.CFS.user.name)||'Equipo CLUB FITNESS',note:$('#mvN',ov).value.trim()});
+        try{ localStorage.removeItem(LLAVEV); }catch(e){}
         closeModal();toast('Valoración guardada','ok');window.CFR.render();
       };
     }});
@@ -5631,12 +5659,19 @@ M.planedit=function(mid){
   const list=DBX.db.members;
   mid=mid||(list[0]&&list[0].id);
   const ex=Q.plan(mid);
-  /* copia de trabajo: nada se guarda hasta pulsar Guardar */
-  const P = ex ? JSON.parse(JSON.stringify(ex)) : {
+  /* El borrador vive en el teléfono desde la primera tecla. Antes todo
+     estaba en memoria hasta pulsar «Guardar», así que cerrar la ventana
+     sin querer —o tocar fuera del recuadro— borraba una hora de trabajo. */
+  const LLAVE='clubfitness.dieta.'+mid;
+  let BORRADOR=null;
+  try{ BORRADOR=JSON.parse(localStorage.getItem(LLAVE)||'null'); }catch(e){}
+  const P = BORRADOR || (ex ? JSON.parse(JSON.stringify(ex)) : {
     id:uid('np'),m:mid,title:'',obj:'',kcal:2000,prot:140,carb:200,fat:60,water:2500,
     start:today(),end:addD(42),by:(S.user&&S.user.name)||'Nutricionista',note:'',
     days:[{d:'Todos los días',dows:[1,2,3,4,5,6,0],meals:[{n:'Comida 1',t:'07:00',items:[]}]}]
-  };
+  });
+  if(!P.days||!P.days.length)
+    P.days=[{d:'Todos los días',dows:[1,2,3,4,5,6,0],meals:[{n:'Comida 1',t:'07:00',items:[]}]}];
   let dayIdx=0, mealIdx=0;
 
   modal({wide:true,title:ex?'Editar plan nutricional':'Nuevo plan nutricional',
@@ -5666,9 +5701,9 @@ M.planedit=function(mid){
         '<div id="peDay"></div></div>'+
       fld('peN','Indicaciones para el socio','<textarea class="inp" id="peN" rows="3" placeholder="Cómo repartir las comidas, qué pesar, qué evitar">'+esc(P.note)+'</textarea>')+
     '</div>',
-    foot:'<button class="btn btn-gh" data-close>Cancelar</button>'+
+    foot:'<span class="tiny dim" id="peEstado" style="flex:1;min-width:0;text-align:left"></span>'+
          (ex?'<button class="btn btn-dg" id="peDel">Eliminar plan</button>':'')+
-         '<button class="btn btn-pri" id="peSave">Guardar y publicar</button>',
+         '<button class="btn btn-pri" data-close>Cerrar</button>',
     onMount(ov){
       const q=s=>$(s,ov);
       function macroCheck(){
@@ -5688,6 +5723,7 @@ M.planedit=function(mid){
         q('#peK').value=r.kcal;q('#peP').value=r.prot;q('#peC').value=r.carb;
         q('#peF').value=r.fat;q('#peW').value=r.water;
         macroCheck();toast('Calculado con su peso de '+lm.w.toFixed(1)+' kg','ok');
+        if(M._guardarDieta)M._guardarDieta();   /* rellenó campos a mano: hay que guardarlos */
       };
 
       function tabs(){
@@ -5811,11 +5847,12 @@ M.planedit=function(mid){
           }
           d.d=window.CFV.dowLabel(d.dows);
           P.days.forEach(g=>{if(g.dows)g.d=window.CFV.dowLabel(g.dows);});
-          tabs();day();
+          tabs();day();tocado();
         });
+        const tocado=()=>{ if(M._guardarDieta) M._guardarDieta(); };
         q('#peAddMeal').onclick=()=>{
           d.meals.push({n:'Comida '+(d.meals.length+1),t:'12:00',items:[]});
-          mealIdx=d.meals.length-1; day();
+          mealIdx=d.meals.length-1; day(); tocado();
         };
         $$('[data-pm]',ov).forEach(e=>e.onclick=()=>{mealIdx=+e.getAttribute('data-pm');day();});
         $$('[data-pmfin]',ov).forEach(e=>e.onclick=()=>{
@@ -5824,18 +5861,20 @@ M.planedit=function(mid){
           day();
         });
         const dd=q('#peDelDay');
-        if(dd)dd.onclick=()=>{P.days.splice(dayIdx,1);dayIdx=0;tabs();day();};
-        $$('[data-mt]',ov).forEach(e=>e.oninput=()=>{d.meals[+e.getAttribute('data-mt')].t=e.value;});
+        if(dd)dd.onclick=()=>{P.days.splice(dayIdx,1);dayIdx=0;mealIdx=0;tabs();day();
+          if(M._guardarDieta)M._guardarDieta();};
+        $$('[data-mt]',ov).forEach(e=>e.oninput=()=>{d.meals[+e.getAttribute('data-mt')].t=e.value;tocado();});
         $$('[data-mn]',ov).forEach(e=>e.oninput=()=>{
           const mi=+e.getAttribute('data-mn');
           d.meals[mi].n=e.value;
           const t=ov.querySelector('[data-pm="'+mi+'"]');
           if(t)t.textContent=e.value||('Comida '+(mi+1));   /* sin repintar: no se pierde el teclado */
+          tocado();
         });
         $$('[data-dm]',ov).forEach(e=>e.onclick=()=>{
           d.meals.splice(+e.getAttribute('data-dm'),1);
           if(mealIdx>=d.meals.length)mealIdx=Math.max(0,d.meals.length-1);
-          day();
+          day(); tocado();
         });
         const pair=a=>a.split(',').map(Number);
         /* marcar o desmarcar un alimento de la lista */
@@ -5850,7 +5889,7 @@ M.planedit=function(mid){
             const g=a.sug||100;
             me.items.push({a:aid,c:a.cat,f:a.n,g:g,q:g+' '+(a.u||'g'),k:N.cuenta(aid,g).kcal});
           }
-          day();
+          day(); tocado();
         });
         /* los gramos: se recalcula sin repintar, para no perder el teclado */
         $$('[data-g]',ov).forEach(e=>e.oninput=()=>{
@@ -5863,36 +5902,80 @@ M.planedit=function(mid){
           const kk=ov.querySelector('[data-gk="'+a+','+b+'"]'); if(kk)kk.textContent=it.k+' kcal';
           const mk=ov.querySelector('[data-mk="'+a+'"]');
           if(mk){const r=N.rangoKcal(d.meals[a].items);mk.textContent=(r.lo===r.hi?r.lo:r.lo+'–'+r.hi)+' kcal';}
+          tocado();
         });
       }
       q('#peAddDay').onclick=()=>{P.days.push({d:'Sin días asignados',dows:[],meals:[{n:'Comida 1',t:'08:00',items:[]}]});
         dayIdx=P.days.length-1;mealIdx=0;tabs();day();};
       tabs();day();
 
-      ov.querySelector('[data-close]').onclick=closeModal;
+      /* ───────────── se guarda solo ─────────────
+         Cada cambio baja al borrador del teléfono al momento, y al club
+         en cuanto el plan tiene lo mínimo para que el socio lo entienda:
+         un título, un día marcado y algo de comer. Así no se publica una
+         dieta a medio escribir, y tampoco se pierde nada por el camino. */
+      let reloj=null, ultimo='';
+      function recoger(){
+        P.m=q('#peM').value; P.title=q('#peT').value.trim(); P.obj=q('#peO').value.trim();
+        P.kcal=+q('#peK').value||0; P.prot=+q('#peP').value||0; P.carb=+q('#peC').value||0;
+        P.fat=+q('#peF').value||0; P.water=+q('#peW').value||2000;
+        P.start=q('#peS').value||today(); P.end=q('#peE').value||addD(42);
+        P.note=q('#peN').value.trim();
+        P.by=(S.user&&S.user.name)||'Nutricionista';
+        P.days=(P.days||[]).map(d=>Object.assign(d,{d:window.CFV.dowLabel(d.dows||[])}));
+      }
+      function listo(){
+        if(!P.title) return 'Falta el título: hasta que lo pongas, esto no sale en la app del socio.';
+        const d=(P.days||[]).filter(x=>(x.dows||[]).length&&
+          (x.meals||[]).some(me=>(me.items||[]).length));
+        if(!d.length) return 'Marca los días y añade algo de comer: hasta entonces el socio no lo ve.';
+        return null;
+      }
+      function marca(txt,color){
+        const e=q('#peEstado'); if(!e)return;
+        e.innerHTML='<span'+(color?' style="color:'+color+'"':'')+'>'+esc(txt)+'</span>';
+      }
+      function guardarYa(){
+        recoger();
+        try{ localStorage.setItem(LLAVE, JSON.stringify(P)); }catch(e){}
+        const falta=listo();
+        if(falta){ marca(falta,'var(--warn)'); return; }
+        const limpio=JSON.parse(JSON.stringify(P));
+        limpio.days=limpio.days
+          .map(d=>({d:d.d,dows:(d.dows||[]).slice(),
+                    meals:(d.meals||[]).filter(me=>(me.items||[]).length)
+                      .map(me=>({n:me.n||'Comida',t:me.t||'00:00',items:me.items}))}))
+          .filter(d=>d.meals.length&&d.dows.length);
+        const firma=JSON.stringify(limpio);
+        if(firma===ultimo){ marca('Guardado · se guarda solo'); return; }
+        ultimo=firma;
+        A.savePlan(limpio);
+        /* ya está en el club: el borrador del teléfono sobra, y si se
+           quedara, la próxima vez taparía lo que se guardó de verdad */
+        try{ localStorage.removeItem(LLAVE); }catch(e){}
+        marca('Guardado · se guarda solo');
+      }
+      function guardar(){
+        clearTimeout(reloj);
+        marca('Guardando…');
+        reloj=setTimeout(guardarYa,700);
+      }
+      M._guardarDieta=guardar;          /* lo usan los manejadores de abajo */
+      ['#peM','#peT','#peO','#peK','#peP','#peC','#peF','#peW','#peS','#peE','#peN']
+        .forEach(x=>{const e=q(x); if(e){e.oninput=((v)=>()=>{if(v)v();guardar();})(e.oninput);
+                                        e.onchange=()=>guardar();}});
+      guardarYa();
+
+      ov.querySelector('[data-close]').onclick=()=>{ guardarYa(); closeModal(); };
       const del=q('#peDel');
       if(del)del.onclick=()=>{
+        try{ localStorage.removeItem(LLAVE); }catch(e){}
         const i=DBX.db.nutri.findIndex(x=>x.id===P.id);
         if(i>=0)DBX.db.nutri.splice(i,1);
         DBX.save();closeModal();
         if(/^[0-9a-f]{8}-/i.test(String(P.id)))
           window.CFNET.empujar('cf_borrar_dieta',{p_id:P.id},r=>toast(r.msg,'ok'));
         else toast('Plan eliminado','ok');
-        window.CFR.render();
-      };
-      q('#peSave').onclick=()=>{
-        P.m=q('#peM').value;P.title=q('#peT').value.trim();P.obj=q('#peO').value.trim();
-        P.kcal=+q('#peK').value||0;P.prot=+q('#peP').value||0;P.carb=+q('#peC').value||0;
-        P.fat=+q('#peF').value||0;P.water=+q('#peW').value||2000;
-        P.start=q('#peS').value||today();P.end=q('#peE').value||addD(42);P.note=q('#peN').value.trim();
-        P.by=(S.user&&S.user.name)||'Nutricionista';
-        if(!P.title){toast('Ponle un título al plan','bad');q('#peT').focus();return;}
-        P.days=P.days.map(d=>({d:window.CFV.dowLabel(d.dows||[]),dows:(d.dows||[]).slice(),
-          meals:d.meals.filter(me=>me.items.some(i=>i.f.trim()))
-            .map(me=>({n:me.n||'Comida',t:me.t||'00:00',items:me.items.filter(i=>i.f.trim())}))}))
-          .filter(d=>d.meals.length&&d.dows.length);
-        if(!P.days.length){toast('Marca los días de cada grupo y añade al menos un alimento','bad');return;}
-        A.savePlan(P);closeModal();toast('Plan publicado para '+Q.member(P.m).name.split(' ')[0],'ok');
         window.CFR.render();
       };
     }});
