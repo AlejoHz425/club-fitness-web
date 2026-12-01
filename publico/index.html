@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202611300630';</script>
+<script>var CF_VERSION = '202612010400';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -5334,11 +5334,21 @@ M.renew=function(mid){
   const c=m.ciclo||{};
   const adelantadas=+c.demas||0;
   const iniProp=(adelantadas>0&&c.demasDesde)?String(c.demasDesde).slice(0,10):today();
+  /* Clases que YA hizo el día en que arranca el plan nuevo. Casi siempre
+     es la de esa misma mañana: vino, entrenó, y al salir pagó. Esa clase
+     es del mes que se le acaba, no de las 12 que acaba de comprar —y si
+     no se pregunta, se le descuenta una sin haber entrenado. */
+  const hechasEseDia=()=>{
+    const d=$('#rnIni')?$('#rnIni').value:iniProp;
+    return DBX.db.bookings.filter(b=>b.m===mid&&b.date===d&&b.st==='asistio').length;
+  };
+  const yaHoy=DBX.db.bookings.filter(b=>b.m===mid&&b.date===iniProp&&b.st==='asistio').length;
   modal({title:'Renovar membresía',sub:m.name+' · '+plan(m.plan).n,
     body:'<div class="grid" style="gap:14px">'+
       fld('rnPlan','Plan',sel('rnPlan',Object.keys(DBX.PLANS).map(k=>[k,plan(k).n+' · '+planLbl(plan(k))]),m.plan))+
       fld('rnM','Meses',sel('rnM',[[1,'1 mes'],[3,'3 meses · 5% dto.'],[6,'6 meses · 10% dto.'],[12,'12 meses · 15% dto.']],1))+
       fld('rnIni','Empieza el',inp('rnIni',{type:'date',val:iniProp,max:today()}))+
+      '<div id="rnDia"></div>'+
       (adelantadas>0
         ? '<div class="tiny" style="color:var(--warn);margin-top:-6px;line-height:1.5">'+
           esc(m.name.split(' ')[0])+' ya entrenó <b>'+adelantadas+(adelantadas===1?' vez':' veces')+
@@ -5358,10 +5368,48 @@ M.renew=function(mid){
         $('#rnTot',ov).textContent=PEN(Math.round(p*n*(1-d)));
       };
       $('#rnPlan',ov).onchange=calc;$('#rnM',ov).onchange=calc;calc();
+
+      /* ── la clase del propio día ──
+         Si ya entrenó el día en que empieza el plan nuevo, hay que
+         preguntarlo: nadie puede adivinar si esa clase fue antes o
+         después de pagar. Por defecto, del mes que termina, que es lo
+         que pasa casi siempre. */
+      let cuentaEseDia=false;
+      function pintaDia(){
+        const caja=$('#rnDia',ov); if(!caja)return;
+        const n=hechasEseDia();
+        const d=$('#rnIni',ov).value||iniProp;
+        if(!n){ caja.innerHTML=''; return; }
+        caja.innerHTML='<div class="card card-pad" style="background:var(--warnd)">'+
+          '<div class="tiny" style="color:#F5D08A;line-height:1.6;margin-bottom:10px">'+
+            esc(m.name.split(' ')[0])+' ya entrenó <b>'+n+(n===1?' vez':' veces')+'</b> el '+
+            esc(fmtDL(d))+'. ¿'+(n===1?'Esa clase':'Esas clases')+' de quién '+
+            (n===1?'es':'son')+'?</div>'+
+          '<div class="seg scroll-x">'+
+            '<button class="'+(cuentaEseDia?'':'on')+'" data-rnq="no">Del mes que termina</button>'+
+            '<button class="'+(cuentaEseDia?'on':'')+'" data-rnq="si">Del mes nuevo</button>'+
+          '</div>'+
+          '<div class="tiny dim" style="margin-top:8px;line-height:1.55">'+esc(
+            cuentaEseDia
+              ? 'Se le descuenta'+(n===1?'':'n')+' de las clases que acaba de pagar.'
+              : 'No se le descuenta'+(n===1?'':'n')+': el mes nuevo empieza al día siguiente.')+
+          '</div></div>';
+        $$('[data-rnq]',ov).forEach(b=>b.onclick=()=>{
+          cuentaEseDia = b.getAttribute('data-rnq')==='si';
+          pintaDia();
+        });
+      }
+      $('#rnIni',ov).onchange=pintaDia;
+      pintaDia();
+
       ov.querySelector('[data-close]').onclick=closeModal;
       ov.querySelector('#rnGo').onclick=()=>{
         m.plan=$('#rnPlan',ov).value;
-        const d=$('#rnIni',ov).value||null;
+        let d=$('#rnIni',ov).value||null;
+        /* si la clase de ese día es del mes que termina, el nuevo arranca
+           al día siguiente: así no se le come una sesión */
+        if(d && hechasEseDia() && !cuentaEseDia)
+          d=window.CF.ymd(window.CF.addDays(window.CF.parseYmd(d),1));
         const end=A.renew(mid,+$('#rnM',ov).value,m.plan,d);
         closeModal();toast('Renovada hasta el '+fmtDL(end),'ok');window.CFR.render();
       };
