@@ -13,7 +13,7 @@
    contesta con la copia. Así el aviso de «Versión nueva» sigue funcionando.
 
    Solo guarda archivos de este mismo sitio. */
-const CACHE = 'clubfitness-v202612010400';
+const CACHE = 'clubfitness-v202612051300';
 
 /* las páginas se guardan bajo su dirección limpia, sin la cola de la
    dirección: si no, cada «?v=…» dejaría una copia distinta y acabaríamos

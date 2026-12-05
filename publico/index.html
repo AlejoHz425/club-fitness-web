@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202612010400';</script>
+<script>var CF_VERSION = '202612051300';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -1696,22 +1696,22 @@ const Q={
     return out.sort((x,y)=>x.dist-y.dist);
   },
   /* ─── el ciclo de medición ───────────────────────────────
-     Cada socio se vuelve a medir a los 30 días de su última valoración, y
-     una semana antes ya aparece en la lista para que el nutricionista le
+     Cada socio se vuelve a medir a los 15 días de su última valoración, y
+     3 días antes ya aparece en la lista para que el nutricionista le
      pida la cita. De las valoraciones viejas no sabemos la fecha real de
      la cita, así que el reloj arranca con la que está registrada. */
-  CICLO: 30,
-  AVISO: 7,
+  CICLO: 15,
+  AVISO: 3,
   tocaMedir(mid){
     const h=Q.meas(mid);
     if(!h.length) return {estado:'nunca',dias:null,proxima:null,
-      txt:'Nunca',k:'bad',orden:0};
+      txt:'Nunca medido',k:'bad',orden:0};
     const ult=h[h.length-1].date;
     const d=daysBetween(ult,today());
     const faltan=Q.CICLO-d;
     const prox=ymd(addDays(parseYmd(ult),Q.CICLO));
     if(faltan<=0) return {estado:'toca',dias:d,proxima:prox,
-      txt:faltan===0?'Hoy':'Hace '+(-faltan)+' d',k:'bad',orden:1};
+      txt:faltan===0?'Toca hoy':'Atrasado '+(-faltan)+' d',k:'bad',orden:1};
     if(faltan<=Q.AVISO) return {estado:'semana',dias:d,proxima:prox,
       txt:'En '+faltan+' d',k:'warn',orden:2};
     return {estado:'aldia',dias:d,proxima:prox,
@@ -4250,6 +4250,21 @@ V.pacientes=function(){
   const avgAdh=adhVals.length?Math.round(adhVals.reduce((a,b)=>a+b,0)/adhVals.length):null;
 
   let h='<div class="stack">';
+  /* aviso de atrasados: socios activos que pasaron los 15 días (o nunca medidos) */
+  const atras=DBX.db.members.filter(m=>m.active&&Q.tocaMedir(m.id).orden<=1);
+  if(atras.length&&f!=='toca'){
+    const nunca=atras.filter(m=>Q.tocaMedir(m.id).orden===0).length;
+    h+='<div class="card card-pad" style="border:1px solid rgba(255,107,107,.45);background:rgba(255,107,107,.08)">'+
+      '<div class="row btw" style="gap:12px;align-items:center">'+
+        '<div class="row" style="gap:10px;align-items:flex-start;min-width:0">'+
+          '<span style="color:var(--bad);flex:none">'+ic('alert',18)+'</span>'+
+          '<div style="min-width:0"><b>'+atras.length+' socio'+(atras.length===1?' está atrasado':'s están atrasados')+
+          ' con su medición</b><div class="tiny mut" style="margin-top:2px;line-height:1.5">'+
+          'Pasaron más de '+Q.CICLO+' días desde su última valoración'+
+          (nunca?' ('+nunca+' nunca se '+(nunca===1?'midió':'midieron')+')':'')+'. Pídeles la cita.</div></div></div>'+
+        '<button class="btn btn-gh btn-sm" data-pacf="toca" style="flex:none">Ver atrasados</button>'+
+      '</div></div>';
+  }
   h+='<div class="grid g4 g-stats">'+
     tile('Toca medir',toca,'','pasaron los '+Q.CICLO+' días',toca?'fl':'up','ruler')+
     tile('Citar esta semana',semana,'','les toca en menos de '+Q.AVISO+' días','','clock')+
@@ -4288,7 +4303,7 @@ V.pacientes=function(){
       const lm=Q.lastMeas(m.id), pl=Q.plan(m.id), ad=adh14(m.id);
       const imc=lm&&lm.w&&lm.h?B.IMC(lm.w,lm.h):0;
       const tm=Q.tocaMedir(m.id);
-      return '<tr><td><button class="cellp cellp-b" data-act="paciente" data-m="'+m.id+'" '+
+      return '<tr'+(tm.orden<=1&&m.active?' style="box-shadow:inset 3px 0 0 var(--bad)"':'')+'><td><button class="cellp cellp-b" data-act="paciente" data-m="'+m.id+'" '+
         'title="Ver todo lo registrado de '+esc(m.name)+'"><div class="av sm gh">'+esc(initials(m.name))+'</div>'+
         '<div style="min-width:0;text-align:left"><b>'+esc(m.name)+'</b><span>'+esc(ident(m))+
           (edadM(m)?' · '+edadM(m)+' años':'')+(m.sex?' · '+(m.sex==='F'?'Mujer':'Hombre'):'')+
@@ -5347,7 +5362,9 @@ M.renew=function(mid){
     body:'<div class="grid" style="gap:14px">'+
       fld('rnPlan','Plan',sel('rnPlan',Object.keys(DBX.PLANS).map(k=>[k,plan(k).n+' · '+planLbl(plan(k))]),m.plan))+
       fld('rnM','Meses',sel('rnM',[[1,'1 mes'],[3,'3 meses · 5% dto.'],[6,'6 meses · 10% dto.'],[12,'12 meses · 15% dto.']],1))+
-      fld('rnIni','Empieza el',inp('rnIni',{type:'date',val:iniProp,max:today()}))+
+      fld('rnIni','Pagó el',inp('rnIni',{type:'date',val:iniProp,max:today()}))+
+      '<div class="tiny mut" style="margin-top:-6px;line-height:1.55">Su mes empieza a contar el día de '+
+        'su <b>primera clase</b> desde esta fecha, no el día del pago. Si tarda en venir, no pierde días.</div>'+
       '<div id="rnDia"></div>'+
       (adelantadas>0
         ? '<div class="tiny" style="color:var(--warn);margin-top:-6px;line-height:1.5">'+
@@ -5411,7 +5428,10 @@ M.renew=function(mid){
         if(d && hechasEseDia() && !cuentaEseDia)
           d=window.CF.ymd(window.CF.addDays(window.CF.parseYmd(d),1));
         const end=A.renew(mid,+$('#rnM',ov).value,m.plan,d);
-        closeModal();toast('Renovada hasta el '+fmtDL(end),'ok');window.CFR.render();
+        closeModal();toast('Renovada: su mes corre desde su primera clase','ok');
+        /* la fecha exacta la calcula el club con su primera clase */
+        setTimeout(()=>{try{window.CFNET&&window.CFNET.sincronizar&&window.CFNET.sincronizar();}catch(e){}},1500);
+        window.CFR.render();
       };
     }});
 };
