@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202612061950';</script>
+<script>var CF_VERSION = '202612062010';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -2154,7 +2154,16 @@ const A={
     const i=DBX.db.nutri.findIndex(n=>n.id===p.id);
     if(i>=0)DBX.db.nutri[i]=p; else DBX.db.nutri.push(p);
     DBX.save();
-    NET.empujar('cf_dieta',{p_ref:p.m,d:p});
+    NET.empujar('cf_dieta',{p_ref:p.m,d:p},r=>{
+      /* el club le da su número a la dieta nueva: desde ahí se usa ese,
+         así cada guardado actualiza la misma y no crea otra */
+      if(r&&r.id&&r.id!==p.id){
+        const viejo=p.id;
+        if(window.CFPLAN&&window.CFPLAN.id===viejo) window.CFPLAN.id=r.id;
+        const k=DBX.db.nutri.findIndex(n=>n.id===viejo);
+        if(k>=0) DBX.db.nutri.splice(k,1);
+      }
+    });
   },
   setWater(mid,date,v){DBX.db.water[mid+'|'+date]=clamp(v,0,12);DBX.save();},
   setAdh(mid,date,done,total){DBX.db.adh[mid+'|'+date]={done,total};DBX.save();}
@@ -5861,6 +5870,17 @@ M.planedit=function(mid){
   const LLAVE='clubfitness.dieta.'+mid;
   let BORRADOR=null;
   try{ BORRADOR=JSON.parse(localStorage.getItem(LLAVE)||'null'); }catch(e){}
+  /* Si el club ya tiene la dieta de este socio, manda la del club: un
+     borrador viejo del teléfono no puede taparla (era lo que hacía creer
+     a Angelo que no se había guardado). El borrador solo se usa si es
+     trabajo a medias que todavía no salió hacia el club. */
+  if(BORRADOR && ex){
+    const completo=BORRADOR.title&&(BORRADOR.days||[]).some(d=>(d.dows||[]).length&&
+      (d.meals||[]).some(me=>(me.items||[]).length));
+    if(completo || BORRADOR.id!==ex.id){
+      BORRADOR=null; try{ localStorage.removeItem(LLAVE); }catch(e){}
+    }
+  }
   const P = BORRADOR || (ex ? JSON.parse(JSON.stringify(ex)) : {
     id:uid('np'),m:mid,title:'',obj:'',kcal:2000,prot:140,carb:200,fat:60,water:2500,
     start:today(),end:addD(42),by:(S.user&&S.user.name)||'Nutricionista',note:'',
@@ -5868,6 +5888,7 @@ M.planedit=function(mid){
   });
   if(!P.days||!P.days.length)
     P.days=[{d:'Todos los días',dows:[1,2,3,4,5,6,0],meals:[{n:'Comida 1',t:'07:00',items:[]}]}];
+  window.CFPLAN=P;     /* para que tome el número que le da el club al guardarse */
   let dayIdx=0, mealIdx=0;
 
   modal({wide:true,title:ex?'Editar plan nutricional':'Nuevo plan nutricional',
@@ -6143,7 +6164,8 @@ M.planedit=function(mid){
                       .map(me=>({n:me.n||'Comida',t:me.t||'00:00',items:me.items}))}))
           .filter(d=>d.meals.length&&d.dows.length);
         const firma=JSON.stringify(limpio);
-        if(firma===ultimo){ marca('Guardado · se guarda solo'); return; }
+        if(firma===ultimo){ try{ localStorage.removeItem(LLAVE); }catch(e){}
+                            marca('Guardado · se guarda solo'); return; }
         ultimo=firma;
         A.savePlan(limpio);
         /* ya está en el club: el borrador del teléfono sobra, y si se
@@ -6198,13 +6220,29 @@ M.planview=function(pid){
         '<div class="card card-pad" style="padding:13px 14px"><div class="bm-k">'+esc(x[0])+'</div>'+
         '<div style="font-size:18px;font-weight:800;letter-spacing:-.03em;margin-top:3px">'+esc(x[1])+'</div></div>').join('')+
       '</div>'+
-      p.days.map(d=>'<div><p class="eyebrow" style="margin-bottom:10px">'+esc(d.d)+'</p>'+
-        '<div class="grid" style="gap:9px">'+d.meals.map(me=>
-        '<div class="meal"><div class="meal-h"><span class="meal-time">'+esc(me.t)+'</span>'+
-        '<span class="meal-n">'+esc(me.n)+'</span><span class="meal-k">'+me.items.reduce((a,x)=>a+(+x.k||0),0)+' kcal</span></div>'+
-        '<div class="meal-b">'+me.items.map(it=>'<div class="food"><span class="food-n">'+esc(it.f)+'</span>'+
-        '<span class="food-q">'+esc(it.q)+'</span><span class="food-k">'+esc(it.k)+' kcal</span></div>').join('')+
-        '</div></div>').join('')+'</div></div>').join('')+
+      (p.days||[]).map(d=>'<div><p class="eyebrow" style="margin-bottom:10px">'+esc(d.d)+'</p>'+
+        '<div class="grid" style="gap:9px">'+(d.meals||[]).map(me=>{
+          /* igual que lo arma el nutricionista: por grupo, y de cada grupo
+             el socio elige UNA opción. Por eso la comida es un rango y no
+             la suma de todas las opciones. */
+          const N=window.CFNUT, rg=N.rangoKcal(me.items||[]);
+          return '<div class="meal"><div class="meal-h"><span class="meal-time">'+esc(me.t)+'</span>'+
+          '<span class="meal-n">'+esc(me.n)+'</span><span class="meal-k">'+
+            (rg.lo===rg.hi?rg.lo:rg.lo+'–'+rg.hi)+' kcal</span></div>'+
+          '<div class="meal-b">'+N.porCategoria(me.items||[]).map(gr=>
+            '<div style="padding:11px 13px;border-top:1px solid var(--line)">'+
+              '<div class="row btw" style="margin-bottom:6px"><p class="cat-h">'+esc(gr.nombre)+'</p>'+
+              (gr.opciones.length>1?'<span class="tiny dim">elige una de '+gr.opciones.length+'</span>':'')+'</div>'+
+              gr.opciones.map(x=>{
+                const it=x.it, a=it.a?N.alimento(it.a):null;
+                const nom=(a&&a.n)||it.f||'';
+                const cant=it.g?(+it.g)+' '+((a&&a.u)||'g'):(it.q||'');
+                const kc=it.a?N.cuenta(it.a,it.g).kcal:(+it.k||0);
+                return '<div class="food"><span class="food-n">'+esc(nom)+'</span>'+
+                  '<span class="food-q">'+esc(cant)+'</span><span class="food-k">'+kc+' kcal</span></div>';
+              }).join('')+
+            '</div>').join('')+
+          '</div></div>';}).join('')+'</div></div>').join('')+
       (p.note?'<div class="card card-pad"><p class="eyebrow" style="margin-bottom:8px">Indicaciones</p>'+
         '<div class="tiny mut" style="line-height:1.6">'+esc(p.note)+'</div></div>':'')+
     '</div>',
