@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202612070450';</script>
+<script>var CF_VERSION = '202612071200';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -1110,6 +1110,14 @@ function sinSesiones(m){
   return (+c.usadas||0) >= (+c.clases);
 }
 /* cuántas clases lleva de su tanda; en rojo si ya se le acabaron */
+/* sesiones de la renovación que dejó pagada y está en espera */
+function sesCola(m){
+  const c=m&&m.ciclo; if(!c||!c.cola) return null;
+  const p=(window.plan?window.plan(c.cola.plan):null)||{};
+  if(p.classes==null) return null;
+  const meses=+c.cola.meses||p.meses||1, base=p.meses||1;
+  return Math.round(p.classes*meses/base);
+}
 function sesLinea(m){
   const c=m&&m.ciclo; if(!c) return '';
   const cerr=!!c.cerrado, demas=+c.demas||0;
@@ -1121,6 +1129,14 @@ function sesLinea(m){
     (cerr?';color:var(--bad);font-weight:700':'')+'">'+txt+
     /* de esas, las que todavía no ha hecho: están apartadas */
     (porVenir>0?' <span class="dim">('+porVenir+' por venir)</span>':'')+'</div>';
+  /* renovó con el plan aún corriendo: lo que le queda + lo nuevo */
+  const nuevas=sesCola(m);
+  if(nuevas!=null){
+    const quedan=c.clases!=null?Math.max(0,(+c.clases)-(+c.usadas||0)):0;
+    h+='<div class="tiny" style="margin-top:2px;color:var(--ok,#6EE7A8);font-weight:700">'+
+      'Le quedan '+quedan+' + '+nuevas+' renovadas = '+(quedan+nuevas)+'</div>';
+    return h;
+  }
   /* las que tomó con el plan ya cerrado: es lo que hay que cobrarle */
   if(cerr&&demas>0) h+='<div class="tiny" style="margin-top:1px;color:var(--warn)">'+
     'y '+demas+' clase'+(demas===1?'':'s')+' de más</div>';
@@ -1179,7 +1195,7 @@ window.ident=ident; window.identL=identL;
 
 window.CF = {P,ic,$,$$,esc,clamp,uid,PEN,PEN2,DOW,DOWL,MON,MONL,ymd,parseYmd,addDays,sumaMeses,
   daysBetween,fmtD,fmtDL,today,nowMin,t2m,m2t,h12,h12p,initials,ident,identL,rel,rnd,KCAL_H,
-  sinSesiones,tocaRenovar,porQueSeAcabo,sesLinea,venceTxt};
+  sinSesiones,tocaRenovar,porQueSeAcabo,sesLinea,sesCola,venceTxt};
 })();
 </script>
 <script>
@@ -2727,6 +2743,8 @@ V.reservar=function(u){
          ? '<span class="bad"><b>'+(m.ciclo&&m.ciclo.motivo==='sin_sesiones'
              ? 'Usaste tus '+(m.ciclo.clases)+' sesiones'
              : 'Tu plan llegó a su fecha')+'</b> · habla con el club para renovar</span>'
+       : (quedan!=null&&C.sesCola(m)!=null)
+         ? '<span><b>'+quedan+' + '+C.sesCola(m)+'</b> clases te quedan · '+C.sesCola(m)+' renovadas</span>'
        : quedan!=null?'<span><b>'+quedan+'</b> clases te quedan</span>'
                    :'<span>Sin plan registrado</span>')+
       '<span>Socio desde <b>'+esc(m.joined?fmtD(m.joined):'—')+'</b></span>'+
