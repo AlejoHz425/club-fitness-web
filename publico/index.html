@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202612062045';</script>
+<script>var CF_VERSION = '202612062200';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -1728,6 +1728,13 @@ const Q={
     return {estado:'aldia',dias:d,proxima:prox,
       txt:'En '+faltan+' d',k:'ok',orden:3};
   },
+  /* el día en que le toca medirse: 15 días después de la última; si cae
+     en domingo (el club no abre) pasa al lunes. Null si nunca se midió. */
+  diaMedir(mid){
+    const t=Q.tocaMedir(mid); if(!t.proxima) return null;
+    let p=parseYmd(t.proxima); if(p.getDay()===0) p=addDays(p,1);
+    return ymd(p);
+  },
   /* a quién hay que citar ya o en esta semana */
   porCitar(){
     return DBX.db.members.filter(m=>m.active)
@@ -2084,6 +2091,18 @@ const A={
   },
   /* el club corrige la ficha de un socio: aquí es donde se llenan
      los DNI que faltan y se arregla lo que trae mal la planilla */
+  /* la consulta completa la edad y el sexo sin tocar nada más de la ficha */
+  setSexEdad(mid, sex, edad){
+    const m=Q.member(mid); if(!m) return {ok:false,msg:'No encuentro a ese socio'};
+    const e = edad===''||edad==null ? null : Math.round(+edad);
+    if(e!=null && (!(e>=10) || e>99)) return {ok:false,msg:'La edad tiene que estar entre 10 y 99 años'};
+    if(sex && ['F','M'].indexOf(sex)<0) return {ok:false,msg:'Elige el sexo'};
+    if(sex) m.sex=sex;
+    m.edad=e; DBX.save();
+    const d={edad:e==null?'':e}; if(sex) d.sex=sex;
+    NET.empujar('cf_editar_socio',{p_ref:mid,d:d});
+    return {ok:true,msg:'Datos de '+m.name.split(' ')[0]+' guardados'};
+  },
   editMember(mid, d){
     const m=Q.member(mid); if(!m) return {ok:false,msg:'No encuentro a ese socio'};
     const nom=String(d.name||'').trim();
@@ -4259,8 +4278,14 @@ V.pacientes=function(){
   if(f==='semana') list=list.filter(m=>Q.tocaMedir(m.id).orden===2);
   if(f==='falta')  list=list.filter(m=>Q.faltaCuerpo(m).length);
   list.sort((a,b)=>a.name.localeCompare(b.name,'es'));
-  /* cuando se pide a quién citar, los más atrasados van arriba */
-  if(f==='toca'||f==='semana')
+  /* Pendientes: primero los que nunca se midieron y luego el que más días
+     lleva sin medirse. Los que no vienen al club no ensucian la lista. */
+  if(f==='toca'){
+    list=list.filter(m=>m.active&&!m.frozen);
+    const dd=m=>{const t=Q.tocaMedir(m.id); return t.estado==='nunca'?1e9:(t.dias||0);};
+    list.sort((a,b)=>dd(b)-dd(a)||a.name.localeCompare(b.name,'es'));
+  }
+  if(f==='semana')
     list.sort((a,b)=>Q.tocaMedir(a.id).orden-Q.tocaMedir(b.id).orden||
                      a.name.localeCompare(b.name,'es'));
 
@@ -4273,7 +4298,7 @@ V.pacientes=function(){
 
   let h='<div class="stack">';
   /* aviso de atrasados: socios activos que pasaron los 15 días (o nunca medidos) */
-  const atras=DBX.db.members.filter(m=>m.active&&Q.tocaMedir(m.id).orden<=1);
+  const atras=DBX.db.members.filter(m=>m.active&&!m.frozen&&Q.tocaMedir(m.id).orden<=1);
   if(atras.length&&f!=='toca'){
     const nunca=atras.filter(m=>Q.tocaMedir(m.id).orden===0).length;
     h+='<div class="card card-pad" style="border:1px solid rgba(255,107,107,.45);background:rgba(255,107,107,.08)">'+
@@ -4302,7 +4327,7 @@ V.pacientes=function(){
       '<input class="inp" id="pacQ" placeholder="Buscar socio" value="'+esc(S.ctx.q||'')+'" style="padding-left:36px">'+
     '</div>'+
     '<div class="seg scroll-x">'+[['todos','Todos'],
-        ['toca','Medir'+(toca?' · '+toca:'')],
+        ['toca','Pendientes'+(atras.length?' · '+atras.length:'')],
         ['semana','Semana'+(semana?' · '+semana:'')],
         ['sinplan','Sin dieta'],
         ['falta','Falta'+(nFalta?' · '+nFalta:'')]].map(k=>
@@ -4310,8 +4335,10 @@ V.pacientes=function(){
     '<button class="btn btn-gh btn-sm" data-act="measure">'+ic('ruler',15)+' Nueva valoración</button></div>';
 
   if(f==='toca'||f==='semana') h+='<div class="card card-pad"><div class="tiny mut" style="line-height:1.6">'+
-    'La valoración se repite cada <b>'+Q.CICLO+' días</b>. Aquí salen los socios a los que ya les toca o '+
-    'les toca esta semana: es la lista para pedirles la cita. En cuanto registres la valoración desde '+
+    (f==='toca'
+      ? 'Pendientes de medición: los que pasaron los <b>'+Q.CICLO+' días</b>, ordenados desde el que más tiempo lleva sin medirse. '
+      : 'La valoración se repite cada <b>'+Q.CICLO+' días</b>. Aquí salen los socios a los que les toca en los próximos días. ')+
+    'Es la lista para pedirles la cita. En cuanto registres la valoración desde '+
     '«Medir», el reloj de los '+Q.CICLO+' días vuelve a empezar.</div></div>';
   if(f==='falta') h+='<div class="card card-pad"><div class="tiny mut" style="line-height:1.6">'+
     'Socios con la ficha de cuerpo incompleta. Lo que falta sale en su fila: se llena desde '+
@@ -4334,7 +4361,9 @@ V.pacientes=function(){
         '<td class="r mut">'+(imc?imc.toFixed(1):'—')+'</td>'+
         '<td class="r mut">'+(lm&&lm.bf!=null?lm.bf.toFixed(1)+'%':'—')+'</td>'+
         '<td>'+(f==='falta'
-          ? Q.faltaCuerpo(m).map(x=>'<span class="pill '+(x==='valoración'?'p-bad':'p-warn')+
+          ? Q.faltaCuerpo(m).map(x=>(x==='sexo'||x==='edad')
+              ? '<button class="pill p-warn" data-act="sexedad" data-m="'+m.id+'" style="margin:1px 3px 1px 0;cursor:pointer;border:0">'+esc(x)+' ✎</button>'
+              : '<span class="pill '+(x==='valoración'?'p-bad':'p-warn')+
               '" style="margin:1px 3px 1px 0">'+esc(x)+'</span>').join('')
           : '<span class="pill p-'+tm.k+'">'+esc(tm.txt)+'</span>'+
             (lm?'<div class="tiny dim" style="margin-top:2px;white-space:nowrap">'+esc(rel(lm.date))+'</div>':''))+'</td>'+
@@ -4343,12 +4372,96 @@ V.pacientes=function(){
           '<div class="row nw" style="gap:9px">'+meterBar(ad,ad>=80?'ok':ad>=60?'warn':'bad')+
           '<span class="tiny bold" style="min-width:32px;text-align:right">'+ad+'%</span></div>')+'</td>'+
         '<td class="r"><div class="row nw" style="justify-content:flex-end;gap:5px">'+
+          '<button class="btn btn-gh btn-xs" data-act="sexedad" data-m="'+m.id+'" title="Edad y sexo">'+
+            ((m.sex&&edadM(m))?'Datos':'<span style="color:var(--warn)">Edad/sexo</span>')+'</button>'+
           '<button class="btn btn-gh btn-xs" data-act="measure" data-m="'+m.id+'">Medir</button>'+
           '<button class="btn btn-gh btn-xs" data-act="planedit" data-m="'+m.id+'">'+(pl?'Plan':'Crear plan')+'</button>'+
         '</div></td></tr>';
     }).join('')
     :'<tr><td colspan="8"><div class="empty"><h4>Sin resultados</h4><p>Prueba con otro nombre.</p></div></td></tr>')+
   '</tbody></table></div>';
+  h+='</div>';
+  return h;
+};
+
+/* ═══════════════════════════════════════════════════════════
+   NUTRI · CALENDARIO DE MEDICIONES
+   La semana como en la agenda (sin domingo: el club no abre). Cada día,
+   los socios a los que les toca medirse: 15 días después de la última
+   valoración. Los que ya se pasaron de fecha van arriba, aparte.
+   ═══════════════════════════════════════════════════════════ */
+V.calmed=function(){
+  const hoyY=today();
+  const wk=clamp(S.cwk||0,-2,8);
+  /* el domingo no se trabaja: ese día ya se enseña la semana que empieza */
+  const base=parseYmd(hoyY).getDay()===0?1:0;
+  const week=V.weekDays(wk+base).filter(d=>parseYmd(d).getDay()!==0);
+  let sel=S.cday;
+  if(!sel||week.indexOf(sel)<0) sel = week.indexOf(hoyY)>=0 ? hoyY : week[0];
+
+  const act=DBX.db.members.filter(m=>m.active&&!m.frozen);
+  const porDia={}, atras=[], nunca=[];
+  act.forEach(m=>{
+    const t=Q.tocaMedir(m.id);
+    if(t.estado==='nunca'){ nunca.push(m); return; }
+    const d=Q.diaMedir(m.id);
+    if(d<hoyY) atras.push({m,t,d});
+    else (porDia[d]=porDia[d]||[]).push({m,t,d});
+  });
+  atras.sort((a,b)=>b.t.dias-a.t.dias);
+
+  const a=parseYmd(week[0]), b2=parseYmd(week[week.length-1]);
+  const rango=a.getDate()+' '+MON[a.getMonth()]+' – '+b2.getDate()+' '+MON[b2.getMonth()];
+  const fila=(x,extra)=>{
+    const lm=Q.lastMeas(x.m.id);
+    return '<div class="row btw" style="gap:10px;padding:11px 14px;border-top:1px solid var(--line)">'+
+      '<button class="cellp cellp-b" data-act="paciente" data-m="'+x.m.id+'" style="min-width:0;flex:1">'+
+        '<div class="av sm gh">'+esc(initials(x.m.name))+'</div>'+
+        '<div style="min-width:0;text-align:left"><b>'+esc(x.m.name)+'</b><span>'+
+          (lm?'Última: '+esc(fmtD(lm.date))+' · hace '+x.t.dias+' d':'Nunca se midió')+'</span></div></button>'+
+      (extra||'')+
+      '<button class="btn btn-gh btn-xs" data-act="measure" data-m="'+x.m.id+'">Medir</button></div>';
+  };
+
+  let h='<div class="stack">';
+  if(atras.length||nunca.length){
+    h+='<div class="card" style="border:1px solid rgba(255,107,107,.45);overflow:hidden">'+
+      '<div class="row btw" style="padding:13px 14px;background:rgba(255,107,107,.08)">'+
+        '<div class="row" style="gap:9px"><span style="color:var(--bad)">'+ic('alert',17)+'</span>'+
+        '<b>Atrasados · '+(atras.length+nunca.length)+'</b></div>'+
+        '<span class="tiny dim">el que más espera, primero</span></div>'+
+      nunca.map(m=>fila({m,t:{dias:0}},'<span class="pill p-bad">Nunca</span>')).join('')+
+      atras.map(x=>fila(x,'<span class="pill p-bad">'+(x.t.dias-Q.CICLO)+' d tarde</span>')).join('')+
+    '</div>';
+  }
+
+  let days='<div class="rz-week">';
+  week.forEach(d=>{
+    const dt=parseYmd(d), n=(porDia[d]||[]).length;
+    days+='<button class="rz-day'+(d===sel?' on':'')+'" data-cday="'+d+'">'+
+      '<div class="rz-dw">'+(d===hoyY?'Hoy':DOW[dt.getDay()])+'</div>'+
+      '<div class="rz-dn">'+dt.getDate()+'</div>'+
+      '<div class="rz-df">'+(n?'<b>'+n+'</b><span class="rz-dfw"> a medir</span>':'—')+'</div>'+
+      '<div class="rz-dm none"></div></button>';
+  });
+  days+='</div>';
+  h+='<div class="sec-h" style="margin-bottom:9px"><div>'+
+      '<p class="eyebrow">Mediciones · cada '+Q.CICLO+' días · domingo cerrado</p>'+
+      '<h3 style="margin-top:4px">'+esc(rango)+'</h3></div></div>';
+  h+='<div class="rz-nav">'+
+      '<button class="rz-ar" data-cwk="'+(wk-1)+'" aria-label="Semana anterior">'+ic('left',18)+'</button>'+
+      days+
+      '<button class="rz-ar" data-cwk="'+(wk+1)+'" aria-label="Semana siguiente">'+ic('right',18)+'</button>'+
+    '</div>';
+
+  const lista=(porDia[sel]||[]).sort((x,y)=>x.m.name.localeCompare(y.m.name,'es'));
+  const dS=parseYmd(sel);
+  h+='<div class="card" style="overflow:hidden">'+
+    '<div class="row btw" style="padding:13px 14px"><b>'+esc(DOWL[dS.getDay()])+' '+dS.getDate()+' de '+['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'][dS.getMonth()]+'</b>'+
+    '<span class="tiny dim">'+lista.length+' socio'+(lista.length===1?'':'s')+'</span></div>'+
+    (lista.length?lista.map(x=>fila(x,'')).join('')
+      :'<div class="empty" style="padding:22px"><p>Nadie tiene su medición este día.</p></div>')+
+  '</div>';
   h+='</div>';
   return h;
 };
@@ -5136,6 +5249,26 @@ function edadDe(m){
   if(h.getMonth()<b.getMonth()||(h.getMonth()===b.getMonth()&&h.getDate()<b.getDate()))a--;
   return a;
 }
+M.sexEdad=function(mid){
+  const m=Q.member(mid); if(!m)return;
+  modal({title:'Edad y sexo',sub:m.name,
+    body:'<div class="grid" style="gap:14px">'+
+      fld('seSex','Sexo',sel('seSex',[['','Elige…'],['F','Mujer'],['M','Hombre']],m.sex||''))+
+      fld('seEdad','Edad (años)',inp('seEdad',{type:'number',min:10,max:99,val:m.edad!=null?m.edad:((window.CFNUT&&window.CFNUT.edadM&&window.CFNUT.edadM(m))||'')}))+
+      '<div class="tiny dim" style="line-height:1.5">Con estos dos datos se calculan bien el % de grasa y las calorías del socio.</div>'+
+      '<div id="seErr" class="tiny" style="color:var(--bad)"></div>'+
+    '</div>',
+    foot:'<button class="btn btn-gh" data-close>Cancelar</button><button class="btn btn-pri" id="seGo">Guardar</button>',
+    onMount(ov){
+      ov.querySelector('[data-close]').onclick=closeModal;
+      ov.querySelector('#seGo').onclick=()=>{
+        const r=A.setSexEdad(mid,ov.querySelector('#seSex').value,ov.querySelector('#seEdad').value.trim());
+        if(!r.ok){ov.querySelector('#seErr').textContent=r.msg;return;}
+        closeModal();toast(r.msg,'ok');window.CFR.render();
+      };
+    }});
+};
+
 M.paciente=function(mid){
   const m=Q.member(mid); if(!m)return;
   const hist=Q.meas(mid);
@@ -6430,6 +6563,7 @@ const NAV={
        para que no salgan dos entradas con el mismo nombre. */
     {k:'pacientes',  n:'Cuerpo y dieta', i:'body',t:'Cuerpo y dieta',
      s:'Medidas, composición y planes nutricionales'},
+    {k:'calmed',     n:'Calendario',  i:'cal',  t:'Calendario de mediciones', s:'A quién le toca medirse cada día'},
     {k:'planes',     n:'Dietas',      i:'leaf', t:'Dietas',      s:'Los planes nutricionales entregados'},
     {k:'alimentos',  n:'Alimentos',   i:'note', t:'Alimentos',   s:'La lista de la que salen las opciones de cada comida'}
   ],
@@ -6441,6 +6575,7 @@ const NAV={
     {k:'hoy',        n:'Agenda',      i:'clock',t:'Agenda del día', s:'Quién entrena a cada hora'},
     {sec:'Consulta'},
     {k:'pacientes',  n:'Socios',      i:'users',t:'Socios',     s:'Cuerpo, dieta y a quién toca medir'},
+    {k:'calmed',     n:'Calendario',  i:'cal',  t:'Calendario de mediciones', s:'A quién le toca medirse cada día'},
     {k:'planes',     n:'Dietas',      i:'leaf', t:'Dietas',     s:'Los planes nutricionales que has entregado'},
     {k:'alimentos',  n:'Alimentos',   i:'note', t:'Alimentos',  s:'Tu lista: de aquí salen las opciones de cada comida'}
   ]
@@ -6448,7 +6583,7 @@ const NAV={
 /* En el teléfono caben cinco. El resto vive en «Más». */
 const TABS={socio:['reservar','cuerpo','calorias','nutricion','progreso'],
             admin:['hoy','socios','riesgo','pacientes','mas'],
-            nutri:['hoy','pacientes','planes','alimentos']};
+            nutri:['hoy','pacientes','calmed','planes','alimentos']};
 const MAS={n:'Más',i:'menu'};
 
 function navItems(role){return NAV[role].filter(x=>x.k);}
@@ -6685,7 +6820,7 @@ function afterRender(){
 document.addEventListener('click',e=>{
   const t=e.target.closest&&e.target.closest('[data-go],[data-act],[data-k],[data-day],[data-filt],[data-bodymet],'+
     '[data-nutdow],[data-woday],[data-socf],[data-pacf],[data-chk],[data-w],[data-b],[data-wk],[data-rz],'+
-    '[data-mpd],[data-mpr],[data-mpw],[data-alicat],[data-comcat],[data-comadd],[data-comdel]');
+    '[data-mpd],[data-mpr],[data-mpw],[data-alicat],[data-comcat],[data-comadd],[data-comdel],[data-cwk],[data-cday]');
   if(!t)return;
   const g=n=>t.getAttribute(n);
 
@@ -6705,6 +6840,8 @@ document.addEventListener('click',e=>{
     render();return;
   }
   if(g('data-day')){S.day=g('data-day');render();return;}
+  if(g('data-cwk')){S.cwk=clamp(+g('data-cwk'),-2,8);S.cday=null;render();return;}
+  if(g('data-cday')){S.cday=g('data-cday');render();return;}
   if(g('data-filt')){S.seg.cls=g('data-filt');render();return;}
   if(g('data-bodymet')){S.seg.body=g('data-bodymet');render();return;}
   /* «Mis calorías»: elegir no guarda. Se mira, se prueba y se guarda
@@ -6996,6 +7133,7 @@ document.addEventListener('click',e=>{
   if(act==='newmember'){M.newmember();return;}
   if(act==='member'){M.member(mid);return;}
   if(act==='paciente'){M.paciente(mid);return;}
+  if(act==='sexedad'){M.sexEdad(mid);return;}
   if(act==='editsoc'){M.editar(mid);return;}
   if(act==='pinreset'){M.pinreset(mid);return;}
   if(act==='resetstaff'){
