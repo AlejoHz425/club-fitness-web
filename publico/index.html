@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202612062215';</script>
+<script>var CF_VERSION = '202612062310';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -477,15 +477,20 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;bac
 .rz-day.on{background:var(--chrome-soft);border-color:transparent;color:#0A0A0B}
 .rz-day.off{opacity:.38}
 .rz-dw{font-size:9px;font-weight:700;letter-spacing:.13em;text-transform:uppercase;opacity:.62}
-.rz-dn{font-family:var(--f-d);font-size:25px;line-height:1.08;letter-spacing:-.025em}
+.rz-dn{font-family:var(--f-d);font-size:34px;line-height:1.02;letter-spacing:-.025em;
+  background:var(--chrome);-webkit-background-clip:text;background-clip:text;color:transparent}
+.rz-day.on .rz-dn{background:none;color:#0A0A0B;-webkit-text-fill-color:#0A0A0B}
 .rz-df{font-size:9.5px;font-weight:700;color:var(--muted);margin-top:2px;white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis}
 .rz-day.on .rz-df{color:rgba(10,10,11,.66)}
 .rz-df b{font-weight:800}
-.rz-cnt{display:block;font-family:var(--f-d);font-size:24px;font-weight:400;line-height:1.05;letter-spacing:-.02em;color:var(--text);margin-top:3px}
+.rz-cnt{display:block;font-family:var(--f-d);font-size:24px;font-weight:400;line-height:1.05;letter-spacing:-.02em;color:var(--text);margin-top:3px;
+  background:var(--chrome);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.rz-s{display:none}
+.rz-cnt.cero{background:none;-webkit-text-fill-color:currentColor}
 .rz-cntl{display:block;font-size:9px;font-weight:700;white-space:nowrap;color:var(--muted)}
 .rz-cnt.cero{color:var(--dim);opacity:.6}
-.rz-day.on .rz-cnt{color:#0A0A0B}
+.rz-day.on .rz-cnt{background:none;color:#0A0A0B;-webkit-text-fill-color:#0A0A0B}
 .rz-day.on .rz-cntl{color:rgba(10,10,11,.62)}
 .rz-dm{width:4px;height:4px;border-radius:50%;background:var(--ok);margin:4px auto 0}
 .rz-day.on .rz-dm{background:#0A0A0B}
@@ -521,7 +526,9 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;bac
   .rz-a{grid-column:1/-1;flex-direction:row;justify-content:flex-end;align-items:center;gap:9px}
   .rz-hero{padding:20px}
   .rz-k{gap:22px}
-  .rz-dn{font-size:19px}
+  .rz-dn{font-size:26px}
+  .rz-l{display:none}
+  .rz-s{display:inline}
   .rz-df{font-size:9px}
   .rz-dfw{display:none}
   .rz-dw{font-size:8px;letter-spacing:.08em}
@@ -1739,6 +1746,15 @@ const Q={
     const t=Q.tocaMedir(mid); if(!t.proxima) return null;
     let p=parseYmd(t.proxima); if(p.getDay()===0) p=addDays(p,1);
     return ymd(p);
+  },
+  /* ¿tiene plan vigente en esa fecha? Si su plan se cerró (sin sesiones o
+     cumplió el mes) y no renovó, o su fecha pagada ya pasó, no se le cita. */
+  planVigente(m,d){
+    if(!m||!m.active||m.frozen) return false;
+    const c=m.ciclo;
+    if(c&&c.cerrado&&!c.cola) return false;
+    if(m.planEnd&&m.planEnd<(d||today())) return false;
+    return true;
   },
   /* a quién hay que citar ya o en esta semana */
   porCitar(){
@@ -3907,7 +3923,8 @@ V.hoy=function(){
     days+='<button class="rz-day'+(d===sel?' on':'')+(ss.length?'':' off')+'" data-day="'+d+'">'+
       '<div class="rz-dw">'+(d===hoyY?'Hoy':DOW[dt.getDay()])+'</div>'+
       '<div class="rz-dn">'+dt.getDate()+'</div>'+
-      '<div class="rz-df">'+(ss.length?'<b>'+apuntados+'</b><span class="rz-dfw"> apuntados</span>':'—')+'</div>'+
+      (ss.length?'<span class="rz-cnt'+(apuntados?'':' cero')+'">'+apuntados+'</span><span class="rz-cntl"><span class="rz-l">apuntados</span><span class="rz-s">apunt.</span></span>'
+                :'<span class="rz-cnt cero">—</span><span class="rz-cntl">&nbsp;</span>')+
       '<div class="rz-dm none"></div></button>';
   });
   days+='</div>';
@@ -4400,7 +4417,7 @@ V.pacientes=function(){
 /* los atrasados de medición, el que más espera primero (nunca medidos arriba) */
 V.atrasadosHtml=function(){
   const hoyY=today(), atras=[], nunca=[];
-  DBX.db.members.filter(m=>m.active&&!m.frozen).forEach(m=>{
+  DBX.db.members.filter(m=>Q.planVigente(m,hoyY)).forEach(m=>{
     const t=Q.tocaMedir(m.id);
     if(t.estado==='nunca'){ nunca.push(m); return; }
     if(Q.diaMedir(m.id)<hoyY) atras.push({m,t});
@@ -4438,38 +4455,55 @@ V.calmed=function(){
   let sel=S.cday;
   if(!sel||week.indexOf(sel)<0) sel = week.indexOf(hoyY)>=0 ? hoyY : week[0];
 
-  const act=DBX.db.members.filter(m=>m.active&&!m.frozen);
-  const porDia={}, atras=[], nunca=[];
-  act.forEach(m=>{
-    const t=Q.tocaMedir(m.id);
-    if(t.estado==='nunca'){ nunca.push(m); return; }
-    const d=Q.diaMedir(m.id);
-    if(d<hoyY) atras.push({m,t,d});
-    else (porDia[d]=porDia[d]||[]).push({m,t,d});
+  /* Cada valoración deja una cita 15 días después (domingo → lunes).
+     · Días pasados: se ve si vino (la siguiente valoración) o si faltó.
+     · Hoy y lo que viene: solo los que tienen el plan vigente ese día. */
+  const corre=d=>{let p=parseYmd(d); if(p.getDay()===0) p=addDays(p,1); return ymd(p);};
+  const porDia={};
+  DBX.db.members.filter(m=>m.active).forEach(m=>{
+    const h=Q.meas(m.id); if(!h.length) return;
+    h.forEach((v,i)=>{
+      const d=corre(ymd(addDays(parseYmd(v.date),Q.CICLO)));
+      if(week.indexOf(d)<0) return;
+      const hecho=h[i+1]?h[i+1].date:null;
+      if(!hecho && d>=hoyY && !Q.planVigente(m,d)) return;
+      if(!hecho && m.frozen) return;
+      (porDia[d]=porDia[d]||[]).push({m,ultima:v.date,d,hecho});
+    });
   });
-  atras.sort((a,b)=>b.t.dias-a.t.dias);
 
   const a=parseYmd(week[0]), b2=parseYmd(week[week.length-1]);
   const rango=a.getDate()+' '+MON[a.getMonth()]+' – '+b2.getDate()+' '+MON[b2.getMonth()];
-  const fila=(x,extra)=>{
-    const lm=Q.lastMeas(x.m.id);
+  const fila=x=>{
+    let etq='', sub='Medición anterior: '+fmtD(x.ultima);
+    if(x.hecho){
+      const tarde=daysBetween(x.d,x.hecho);
+      etq='<span class="pill p-ok">'+(tarde<=0?'Vino':'Vino · '+tarde+' d tarde')+'</span>';
+      sub='Se midió el '+fmtD(x.hecho);
+    }else if(x.d<hoyY){
+      etq='<span class="pill p-bad">Faltó</span>';
+      sub='No se ha medido · lleva '+daysBetween(x.d,hoyY)+' d de atraso';
+    }else if(x.d===hoyY){
+      etq='<span class="pill p-warn">Hoy</span>';
+    }
     return '<div class="row btw" style="gap:10px;padding:11px 14px;border-top:1px solid var(--line)">'+
       '<button class="cellp cellp-b" data-act="paciente" data-m="'+x.m.id+'" style="min-width:0;flex:1">'+
         '<div class="av sm gh">'+esc(initials(x.m.name))+'</div>'+
-        '<div style="min-width:0;text-align:left"><b>'+esc(x.m.name)+'</b><span>'+
-          (lm?'Última: '+esc(fmtD(lm.date))+' · hace '+x.t.dias+' d':'Nunca se midió')+'</span></div></button>'+
-      (extra||'')+
-      '<button class="btn btn-gh btn-xs" data-act="measure" data-m="'+x.m.id+'">Medir</button></div>';
+        '<div style="min-width:0;text-align:left"><b>'+esc(x.m.name)+'</b><span>'+esc(sub)+'</span></div></button>'+
+      etq+
+      (x.hecho?'':'<button class="btn btn-pri btn-xs" data-act="measure" data-m="'+x.m.id+'">'+ic('plus',13)+' Medición</button>')+
+    '</div>';
   };
 
   let h='<div class="stack">';
   let days='<div class="rz-week">';
   week.forEach(d=>{
     const dt=parseYmd(d), n=(porDia[d]||[]).length;
+    const faltan=(porDia[d]||[]).filter(x=>!x.hecho).length;
     days+='<button class="rz-day'+(d===sel?' on':'')+'" data-cday="'+d+'">'+
       '<div class="rz-dw">'+(d===hoyY?'Hoy':DOW[dt.getDay()])+'</div>'+
       '<div class="rz-dn">'+dt.getDate()+'</div>'+
-      '<span class="rz-cnt'+(n?'':' cero')+'">'+(n||'—')+'</span><span class="rz-cntl">'+(n?'a medir':'&nbsp;')+'</span>'+
+      '<span class="rz-cnt'+(n?'':' cero')+'">'+(n||'—')+'</span><span class="rz-cntl">'+(!n?'&nbsp;':d<hoyY?(faltan?faltan+' faltó':'vinieron'):'a medir')+'</span>'+
       '<div class="rz-dm none"></div></button>';
   });
   days+='</div>';
@@ -4482,12 +4516,13 @@ V.calmed=function(){
       '<button class="rz-ar" data-cwk="'+(wk+1)+'" aria-label="Semana siguiente">'+ic('right',18)+'</button>'+
     '</div>';
 
-  const lista=(porDia[sel]||[]).sort((x,y)=>x.m.name.localeCompare(y.m.name,'es'));
+  /* primero los que faltan medirse, después los que ya vinieron */
+  const lista=(porDia[sel]||[]).sort((x,y)=>(!!x.hecho-!!y.hecho)||x.m.name.localeCompare(y.m.name,'es'));
   const dS=parseYmd(sel);
   h+='<div class="card" style="overflow:hidden">'+
     '<div class="row btw" style="padding:13px 14px"><b>'+esc(DOWL[dS.getDay()])+' '+dS.getDate()+' de '+['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'][dS.getMonth()]+'</b>'+
     '<span class="tiny dim">'+lista.length+' socio'+(lista.length===1?'':'s')+'</span></div>'+
-    (lista.length?lista.map(x=>fila(x,'')).join('')
+    (lista.length?lista.map(x=>fila(x)).join('')
       :'<div class="empty" style="padding:22px"><p>Nadie tiene su medición este día.</p></div>')+
   '</div>';
   h+='</div>';
