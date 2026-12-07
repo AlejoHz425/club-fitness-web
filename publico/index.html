@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202612062200';</script>
+<script>var CF_VERSION = '202612062215';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -482,6 +482,11 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;bac
   overflow:hidden;text-overflow:ellipsis}
 .rz-day.on .rz-df{color:rgba(10,10,11,.66)}
 .rz-df b{font-weight:800}
+.rz-cnt{display:block;font-family:var(--f-d);font-size:24px;font-weight:400;line-height:1.05;letter-spacing:-.02em;color:var(--text);margin-top:3px}
+.rz-cntl{display:block;font-size:9px;font-weight:700;white-space:nowrap;color:var(--muted)}
+.rz-cnt.cero{color:var(--dim);opacity:.6}
+.rz-day.on .rz-cnt{color:#0A0A0B}
+.rz-day.on .rz-cntl{color:rgba(10,10,11,.62)}
 .rz-dm{width:4px;height:4px;border-radius:50%;background:var(--ok);margin:4px auto 0}
 .rz-day.on .rz-dm{background:#0A0A0B}
 .rz-dm.none{background:transparent}
@@ -4344,6 +4349,8 @@ V.pacientes=function(){
     'Socios con la ficha de cuerpo incompleta. Lo que falta sale en su fila: se llena desde '+
     '«Medir» y la dieta desde «Crear plan», y aparece al momento en la app del socio.</div></div>';
 
+  /* «Ver atrasados» y «Pendientes»: la lista de atrasados, sin la tabla */
+  if(f==='toca'){ h+=V.atrasadosHtml()+'</div>'; return h; }
   h+='<div class="desliza">Desliza la tabla de lado para ver la dieta y los botones →</div>';
   h+='<div class="tbl-wrap"><table><thead><tr><th>Socio</th><th class="r">Peso</th><th class="r">IMC</th>'+
     '<th class="r">Grasa</th><th>'+(f==='falta'?'Qué falta':'Toca medir')+'</th><th>Dieta</th>'+
@@ -4390,6 +4397,38 @@ V.pacientes=function(){
    los socios a los que les toca medirse: 15 días después de la última
    valoración. Los que ya se pasaron de fecha van arriba, aparte.
    ═══════════════════════════════════════════════════════════ */
+/* los atrasados de medición, el que más espera primero (nunca medidos arriba) */
+V.atrasadosHtml=function(){
+  const hoyY=today(), atras=[], nunca=[];
+  DBX.db.members.filter(m=>m.active&&!m.frozen).forEach(m=>{
+    const t=Q.tocaMedir(m.id);
+    if(t.estado==='nunca'){ nunca.push(m); return; }
+    if(Q.diaMedir(m.id)<hoyY) atras.push({m,t});
+  });
+  atras.sort((a,b)=>b.t.dias-a.t.dias);
+  nunca.sort((a,b)=>a.name.localeCompare(b.name,'es'));
+  const fila=(m,t,etq)=>{
+    const lm=Q.lastMeas(m.id);
+    return '<div class="row btw" style="gap:10px;padding:11px 14px;border-top:1px solid var(--line)">'+
+      '<button class="cellp cellp-b" data-act="paciente" data-m="'+m.id+'" style="min-width:0;flex:1">'+
+        '<div class="av sm gh">'+esc(initials(m.name))+'</div>'+
+        '<div style="min-width:0;text-align:left"><b>'+esc(m.name)+'</b><span>'+
+          (lm?'Última: '+esc(fmtD(lm.date))+' · hace '+t.dias+' d':'Nunca se midió')+'</span></div></button>'+
+      etq+'<button class="btn btn-gh btn-xs" data-act="measure" data-m="'+m.id+'">Medir</button></div>';
+  };
+  const n=atras.length+nunca.length;
+  if(!n) return '<div class="card"><div class="empty" style="padding:22px"><h4>Nadie atrasado</h4>'+
+    '<p>Todos los socios activos tienen su medición al día.</p></div></div>';
+  return '<div class="card" style="border:1px solid rgba(255,107,107,.45);overflow:hidden">'+
+    '<div class="row btw" style="padding:13px 14px;background:rgba(255,107,107,.08)">'+
+      '<div class="row" style="gap:9px"><span style="color:var(--bad)">'+ic('alert',17)+'</span>'+
+      '<b>Atrasados · '+n+'</b></div>'+
+      '<span class="tiny dim">el que más espera, primero</span></div>'+
+    nunca.map(m=>fila(m,{dias:0},'<span class="pill p-bad">Nunca</span>')).join('')+
+    atras.map(x=>fila(x.m,x.t,'<span class="pill p-bad">'+(x.t.dias-Q.CICLO)+' d tarde</span>')).join('')+
+  '</div>';
+};
+
 V.calmed=function(){
   const hoyY=today();
   const wk=clamp(S.cwk||0,-2,8);
@@ -4424,24 +4463,13 @@ V.calmed=function(){
   };
 
   let h='<div class="stack">';
-  if(atras.length||nunca.length){
-    h+='<div class="card" style="border:1px solid rgba(255,107,107,.45);overflow:hidden">'+
-      '<div class="row btw" style="padding:13px 14px;background:rgba(255,107,107,.08)">'+
-        '<div class="row" style="gap:9px"><span style="color:var(--bad)">'+ic('alert',17)+'</span>'+
-        '<b>Atrasados · '+(atras.length+nunca.length)+'</b></div>'+
-        '<span class="tiny dim">el que más espera, primero</span></div>'+
-      nunca.map(m=>fila({m,t:{dias:0}},'<span class="pill p-bad">Nunca</span>')).join('')+
-      atras.map(x=>fila(x,'<span class="pill p-bad">'+(x.t.dias-Q.CICLO)+' d tarde</span>')).join('')+
-    '</div>';
-  }
-
   let days='<div class="rz-week">';
   week.forEach(d=>{
     const dt=parseYmd(d), n=(porDia[d]||[]).length;
     days+='<button class="rz-day'+(d===sel?' on':'')+'" data-cday="'+d+'">'+
       '<div class="rz-dw">'+(d===hoyY?'Hoy':DOW[dt.getDay()])+'</div>'+
       '<div class="rz-dn">'+dt.getDate()+'</div>'+
-      '<div class="rz-df">'+(n?'<b>'+n+'</b><span class="rz-dfw"> a medir</span>':'—')+'</div>'+
+      '<span class="rz-cnt'+(n?'':' cero')+'">'+(n||'—')+'</span><span class="rz-cntl">'+(n?'a medir':'&nbsp;')+'</span>'+
       '<div class="rz-dm none"></div></button>';
   });
   days+='</div>';
