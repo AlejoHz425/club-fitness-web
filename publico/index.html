@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202612062310';</script>
+<script>var CF_VERSION = '202612070410';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -477,7 +477,7 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;bac
 .rz-day.on{background:var(--chrome-soft);border-color:transparent;color:#0A0A0B}
 .rz-day.off{opacity:.38}
 .rz-dw{font-size:9px;font-weight:700;letter-spacing:.13em;text-transform:uppercase;opacity:.62}
-.rz-dn{font-family:var(--f-d);font-size:34px;line-height:1.02;letter-spacing:-.025em;
+.rz-dn{font-family:var(--f-d);font-size:36px;line-height:.98;letter-spacing:-.025em;
   background:var(--chrome);-webkit-background-clip:text;background-clip:text;color:transparent}
 .rz-day.on .rz-dn{background:none;color:#0A0A0B;-webkit-text-fill-color:#0A0A0B}
 .rz-df{font-size:9.5px;font-weight:700;color:var(--muted);margin-top:2px;white-space:nowrap;
@@ -526,7 +526,7 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;bac
   .rz-a{grid-column:1/-1;flex-direction:row;justify-content:flex-end;align-items:center;gap:9px}
   .rz-hero{padding:20px}
   .rz-k{gap:22px}
-  .rz-dn{font-size:26px}
+  .rz-dn{font-size:31px}
   .rz-l{display:none}
   .rz-s{display:inline}
   .rz-df{font-size:9px}
@@ -3923,8 +3923,7 @@ V.hoy=function(){
     days+='<button class="rz-day'+(d===sel?' on':'')+(ss.length?'':' off')+'" data-day="'+d+'">'+
       '<div class="rz-dw">'+(d===hoyY?'Hoy':DOW[dt.getDay()])+'</div>'+
       '<div class="rz-dn">'+dt.getDate()+'</div>'+
-      (ss.length?'<span class="rz-cnt'+(apuntados?'':' cero')+'">'+apuntados+'</span><span class="rz-cntl"><span class="rz-l">apuntados</span><span class="rz-s">apunt.</span></span>'
-                :'<span class="rz-cnt cero">—</span><span class="rz-cntl">&nbsp;</span>')+
+      '<div class="rz-df">'+(ss.length?'<b>'+apuntados+'</b><span class="rz-dfw"> apuntados</span>':'—')+'</div>'+
       '<div class="rz-dm none"></div></button>';
   });
   days+='</div>';
