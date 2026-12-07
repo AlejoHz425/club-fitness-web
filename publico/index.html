@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202612070410';</script>
+<script>var CF_VERSION = '202612070450';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -1098,7 +1098,8 @@ function sumaMeses(d,n){const x=new Date(d),dia=x.getDate();
 /* Un plan se acaba por lo que llegue ANTES: los meses que dura, o las
    sesiones que incluye. Cuando se acaba hay que preguntarle al socio si
    renueva; no se reinicia solo. El club lo calcula y lo manda hecho. */
-function tocaRenovar(m){ return !!(m&&m.ciclo&&m.ciclo.cerrado); }
+/* si ya dejó pagada la renovación (en espera), no hay que pedírsela */
+function tocaRenovar(m){ return !!(m&&m.ciclo&&m.ciclo.cerrado&&!m.ciclo.cola); }
 function porQueSeAcabo(m){
   const c=m&&m.ciclo; if(!c||!c.cerrado) return '';
   return c.motivo==='sin_sesiones' ? 'Sin sesiones' : 'Plan cumplido';
@@ -2182,7 +2183,8 @@ const A={
       : (daysBetween(today(),m.planEnd)>0 ? parseYmd(m.planEnd) : new Date());
     m.planEnd=ymd(sumaMeses(base,months));DBX.save();
     NET.empujar('cf_membresia',{p_ref:mid,p_accion:'renovar',
-      p_plan:planK||m.plan,p_meses:months,p_desde:desde||null});
+      p_plan:planK||m.plan,p_meses:months,p_desde:desde||null},
+      r=>{ if(r&&r.msg&&window.CFT) window.CFT(r.msg, 'ok'); });
     return m.planEnd;
   },
   saveMeas(d){
@@ -5582,6 +5584,18 @@ M.renew=function(mid){
       fld('rnIni','Pagó el',inp('rnIni',{type:'date',val:iniProp,max:today()}))+
       '<div class="tiny mut" style="margin-top:-6px;line-height:1.55">Su mes empieza a contar el día de '+
         'su <b>primera clase</b> desde esta fecha, no el día del pago. Si tarda en venir, no pierde días.</div>'+
+      (function(){
+        /* le quedan sesiones y su mes no terminó: lo nuevo queda en espera */
+        const cc=m.ciclo||{};
+        if(cc.cola) return '<div class="card card-pad" style="background:var(--bg2)"><div class="tiny" style="line-height:1.55">'+
+          'Ya tiene una renovación pagada en espera: empieza cuando termine su plan actual.</div></div>';
+        if(cc.cerrado||cc.auto||!cc.fin) return '';
+        const quedan=cc.clases!=null?Math.max(0,(+cc.clases)-(+cc.usadas||0)):null;
+        return '<div class="card card-pad" style="background:var(--bg2);border:1px solid var(--line2)"><div class="tiny" style="line-height:1.6">'+
+          '<b>Su plan actual sigue corriendo</b>'+(quedan!=null?': le quedan <b>'+quedan+' sesiones</b>':'')+
+          ' hasta el <b>'+esc(fmtDL(cc.fin))+'</b>. Esta renovación queda pagada y <b>empieza cuando termine</b> '+
+          '(se acaben las sesiones o llegue esa fecha, lo que pase primero). No pierde nada.</div></div>';
+      })()+
       '<div id="rnDia"></div>'+
       (adelantadas>0
         ? '<div class="tiny" style="color:var(--warn);margin-top:-6px;line-height:1.5">'+
@@ -5645,7 +5659,11 @@ M.renew=function(mid){
         if(d && hechasEseDia() && !cuentaEseDia)
           d=window.CF.ymd(window.CF.addDays(window.CF.parseYmd(d),1));
         const end=A.renew(mid,+$('#rnM',ov).value,m.plan,d);
-        closeModal();toast('Renovada: su mes corre desde su primera clase','ok');
+        closeModal();
+        const cc0=m.ciclo||{};
+        toast((!cc0.cerrado&&!cc0.auto&&cc0.fin&&!cc0.cola)
+          ? 'Renovación pagada: empieza cuando termine su plan actual'
+          : 'Renovada: su mes corre desde su primera clase','ok');
         /* la fecha exacta la calcula el club con su primera clase */
         setTimeout(()=>{try{window.CFNET&&window.CFNET.sincronizar&&window.CFNET.sincronizar();}catch(e){}},1500);
         window.CFR.render();
