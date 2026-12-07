@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202612062010';</script>
+<script>var CF_VERSION = '202612062030';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -1078,6 +1078,7 @@ function capD(c,d){
   const v=x&&d?x[c.id+'|'+d]:null;
   return v!=null?+v:c.cap;
 }
+window.capD=capD;   /* lo usan las pantallas, que viven en otros bloques */
 function sumaMeses(d,n){const x=new Date(d),dia=x.getDate();
   x.setDate(1);x.setMonth(x.getMonth()+n);
   const tope=new Date(x.getFullYear(),x.getMonth()+1,0).getDate();
@@ -3210,7 +3211,7 @@ V.nutricion=function(u){
         '<div style="padding:11px 14px;border-top:1px solid var(--line)">'+
           '<div class="row btw" style="margin-bottom:9px">'+
             '<p class="cat-h">'+esc(gr.nombre)+'</p>'+
-            (gr.opciones.length>1?'<span class="tiny dim">elige una</span>':'')+'</div>'+
+            (gr.opciones.length>1?'<span class="tiny dim">'+(gr.todas?'todas juntas':'elige una')+'</span>':'')+'</div>'+
           gr.opciones.map(o=>{
             const key=mi+'-'+o.i, on=!!marcas[key];
             const kc=o.it.a?N.cuenta(o.it.a,o.it.g).kcal:(+o.it.k||0);
@@ -3218,7 +3219,7 @@ V.nutricion=function(u){
             return '<div class="food" style="padding:7px 0;border:0">'+
               (esHoy
                 ? '<button class="chk'+(on?' on':'')+'" data-chk="'+key+
-                  '" data-grp="'+mi+'-'+esc(gr.cat||'x')+'" aria-label="Elegir '+esc(o.it.f)+'">'+
+                  '"'+(gr.todas?'':' data-grp="'+mi+'-'+esc(gr.cat||'x')+'"')+' aria-label="Elegir '+esc(o.it.f)+'">'+
                   '<svg width="11" height="11" viewBox="0 0 20 20" fill="none"><path d="M4 10.5 8 14.5 16 5.5" stroke="#0A0A0B" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>'
                 : '<span class="chk chk-off" aria-hidden="true"></span>')+
               '<span class="food-n">'+esc(o.it.f)+
@@ -4215,7 +4216,8 @@ function porCategoria(items){
   const out=[];
   CATS.forEach(([k,n])=>{
     const l=(items||[]).map((it,i)=>({it,i})).filter(x=>x.it.c===k);
-    if(l.length) out.push({cat:k, nombre:n, opciones:l});
+    /* las verduras no se eligen: se comen todas juntas (así las arma Angelo) */
+    if(l.length) out.push({cat:k, nombre:n, opciones:l, todas:k==='verdura'});
   });
   const sueltos=(items||[]).map((it,i)=>({it,i})).filter(x=>!x.it.c);
   if(sueltos.length) out.push({cat:'', nombre:'Alimentos', opciones:sueltos});
@@ -4230,6 +4232,7 @@ function rangoKcal(items){
   let lo=0, hi=0;
   porCategoria(items).forEach(gr=>{
     const k=gr.opciones.map(x=>x.it.a?cuenta(x.it.a,x.it.g).kcal:(+x.it.k||0));
+    if(gr.todas){ const t=k.reduce((a,b)=>a+b,0); lo+=t; hi+=t; return; }
     lo+=Math.min.apply(null,k); hi+=Math.max.apply(null,k);
   });
   return {lo:Math.round(lo), hi:Math.round(hi)};
@@ -5998,7 +6001,7 @@ M.planedit=function(mid){
                 '<div class="row btw" style="margin-bottom:9px">'+
                   '<p class="cat-h">'+esc(ct[1])+'</p>'+
                   '<span class="tiny dim">'+(puestos.length
-                      ? 'el socio elige una de '+puestos.length
+                      ? (ct[0]==='verdura'?'el socio come todas ('+puestos.length+')':'el socio elige una de '+puestos.length)
                       : 'sin opciones')+'</span></div>'+
                 '<div class="row" style="gap:5px'+(puestos.length?';margin-bottom:10px':'')+'">'+
                   lista.map(a=>'<button class="btn btn-xs '+
@@ -6232,7 +6235,7 @@ M.planview=function(pid){
           '<div class="meal-b">'+N.porCategoria(me.items||[]).map(gr=>
             '<div style="padding:11px 13px;border-top:1px solid var(--line)">'+
               '<div class="row btw" style="margin-bottom:6px"><p class="cat-h">'+esc(gr.nombre)+'</p>'+
-              (gr.opciones.length>1?'<span class="tiny dim">elige una de '+gr.opciones.length+'</span>':'')+'</div>'+
+              (gr.opciones.length>1?'<span class="tiny dim">'+(gr.todas?'todas juntas':'elige una de '+gr.opciones.length)+'</span>':'')+'</div>'+
               gr.opciones.map(x=>{
                 const it=x.it, a=it.a?N.alimento(it.a):null;
                 const nom=(a&&a.n)||it.f||'';
