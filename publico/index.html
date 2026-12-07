@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202612071200';</script>
+<script>var CF_VERSION = '202612071215';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -1125,18 +1125,14 @@ function sesLinea(m){
             : (+c.usadas||0)+' de '+(+c.clases)+' sesiones';
   if(!txt) return '';
   const porVenir=+c.apartadas||0;
+  /* renovó con el plan aún corriendo: las nuevas van aparte, al lado */
+  const nuevas=sesCola(m);
   let h='<div class="tiny'+(cerr?'':' dim')+'" style="margin-top:3px'+
     (cerr?';color:var(--bad);font-weight:700':'')+'">'+txt+
     /* de esas, las que todavía no ha hecho: están apartadas */
-    (porVenir>0?' <span class="dim">('+porVenir+' por venir)</span>':'')+'</div>';
-  /* renovó con el plan aún corriendo: lo que le queda + lo nuevo */
-  const nuevas=sesCola(m);
-  if(nuevas!=null){
-    const quedan=c.clases!=null?Math.max(0,(+c.clases)-(+c.usadas||0)):0;
-    h+='<div class="tiny" style="margin-top:2px;color:var(--ok,#6EE7A8);font-weight:700">'+
-      'Le quedan '+quedan+' + '+nuevas+' renovadas = '+(quedan+nuevas)+'</div>';
-    return h;
-  }
+    (porVenir>0?' <span class="dim">('+porVenir+' por venir)</span>':'')+
+    (nuevas!=null?' <span class="dim">+ '+nuevas+' sesiones de renovación</span>':'')+'</div>';
+  if(nuevas!=null) return h;
   /* las que tomó con el plan ya cerrado: es lo que hay que cobrarle */
   if(cerr&&demas>0) h+='<div class="tiny" style="margin-top:1px;color:var(--warn)">'+
     'y '+demas+' clase'+(demas===1?'':'s')+' de más</div>';
