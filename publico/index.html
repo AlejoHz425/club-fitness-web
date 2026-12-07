@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202612051300';</script>
+<script>var CF_VERSION = '202612061950';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -1069,6 +1069,15 @@ function parseYmd(s){const p=String(s).split('-');return new Date(+p[0],+p[1]-1,
 function addDays(d,n){const x=new Date(d);x.setDate(x.getDate()+n);return x;}
 /* meses de calendario, como los cuenta el servidor: el 31 de enero + 1 mes
    cae el 28 de febrero, no el 3 de marzo */
+/* Aforo de una hora en una fecha. Normalmente es el del horario, pero el
+   club puede abrir más (o menos) cupos un día concreto: eso lo manda el
+   servidor en «cuposDia» como {"BLOQUE|AAAA-MM-DD": cupos}. */
+function capD(c,d){
+  if(!c) return 0;
+  const x=(typeof DBX!=='undefined'&&DBX.db&&DBX.db.cuposDia)||null;
+  const v=x&&d?x[c.id+'|'+d]:null;
+  return v!=null?+v:c.cap;
+}
 function sumaMeses(d,n){const x=new Date(d),dia=x.getDate();
   x.setDate(1);x.setMonth(x.getMonth()+n);
   const tope=new Date(x.getFullYear(),x.getMonth()+1,0).getDate();
@@ -1380,6 +1389,7 @@ function aplicar(p){
   db.nutri  = p.dietas||[];
   /* la lista de alimentos de la consulta, para armar las dietas */
   db.alimentos = p.alimentos||[];
+  db.cuposDia = p.cuposDia||{};
   db.blocks  = (p.bloqueos||[]).map(b=>({c:b.c,date:b.date,note:b.note||''}));
   db.noRepes = p.noRepes||[];
   db.news   = db.news||[];
@@ -1853,7 +1863,7 @@ const Q={
       Q.sessions(date).forEach(c=>{
         const h=parseInt(c.time),k=h+'|'+dow;
         if(!grid[k])grid[k]={sum:0,cap:0,n:0};
-        grid[k].sum+=Q.taken(c.id,date);grid[k].cap+=c.cap;grid[k].n++;
+        grid[k].sum+=Q.taken(c.id,date);grid[k].cap+=capD(c,date);grid[k].n++;
       });
     }
     return grid;
@@ -1902,8 +1912,8 @@ const A={
       ['confirmada','asistio','espera'].indexOf(b.st)>=0&&Q.cls(b.c)&&Q.cls(b.c).time===cl.time);
     if(choque) return {ok:false,msg:pn+' ya tiene otra reserva a las '+h12(cl.time)};
     /* el tope de la hora manda siempre: aquí no hay lista de espera */
-    if(cl.cap-Q.taken(cid,date)<=0)
-      return {ok:false,msg:'No quedan cupos: esa hora admite '+cl.cap+' personas'};
+    if(capD(cl,date)-Q.taken(cid,date)<=0)
+      return {ok:false,msg:'No quedan cupos: esa hora admite '+capD(cl,date)+' personas'};
     const pas=Q.pasada(cid,date);
     const st=pas?'asistio':'confirmada';
     DBX.db.bookings.push({id:uid('b'),m:mid,c:cid,date,st,at:date+'T'+cl.time});
@@ -1921,7 +1931,7 @@ const A={
     const n=(nombre||'').trim();
     if(n.length<2) return {ok:false,msg:'Escribe el nombre del invitado'};
     if(Q.blocked(cid,date)) return {ok:false,msg:'Esa hora está bloqueada'};
-    if(cl.cap-Q.taken(cid,date)<=0) return {ok:false,msg:'No quedan cupos en esa hora'};
+    if(capD(cl,date)-Q.taken(cid,date)<=0) return {ok:false,msg:'No quedan cupos en esa hora'};
     DBX.db.bookings.push({id:uid('b'),m:'_inv',inv:n,c:cid,date,st:'confirmada',at:date+'T'+cl.time});
     DBX.save();
     NET.empujar('cf_apuntar',{p_socio:null,p_invitado:n,p_bloque:cid,p_fecha:date});
@@ -1955,7 +1965,7 @@ const A={
     if(b.c===cid2) return {ok:false,msg:'Ya está en esa hora'};
     if(Q.blocked(cid2,b.date)) return {ok:false,msg:'Las '+h12(cl2.time)+' están bloqueadas'};
     if(cl2.days.indexOf(parseYmd(b.date).getDay())<0) return {ok:false,msg:'Ese bloque no abre ese día'};
-    if(cl2.cap-Q.taken(cid2,b.date)<=0) return {ok:false,msg:'No quedan cupos a las '+h12(cl2.time)};
+    if(capD(cl2,b.date)-Q.taken(cid2,b.date)<=0) return {ok:false,msg:'No quedan cupos a las '+h12(cl2.time)};
     if(b.m!=='_inv'&&Q.booking(b.m,cid2,b.date)) return {ok:false,msg:'Ya tiene una reserva a las '+h12(cl2.time)};
     const quien=b.inv||(Q.member(b.m)||{}).name||'La reserva';
     b.c=cid2; b.at=b.date+'T'+cl2.time;
@@ -1987,7 +1997,7 @@ const A={
     if(ci && ci.clases!=null && (ci.usadas||0) >= ci.clases)
       return {ok:false,msg:'Ya usaste las '+ci.clases+' horas de tu mes. '+
         'Tu mes cierra el '+fmtD(ci.fin)+': renueva en el club'};
-    if(cl.cap-Q.taken(cid,date)<=0)
+    if(capD(cl,date)-Q.taken(cid,date)<=0)
       return {ok:false,msg:'Esa hora está llena: elige otra o mira si se libera'};
     DBX.db.bookings.push({id:uid('b'),m:mid,c:cid,date,st:'confirmada',at:date+'T'+cl.time});
     DBX.save();
@@ -2380,9 +2390,9 @@ V.inicio=function(u){
   const nowSes=Q.sessions(today()).filter(c=>{const s=t2m(c.time);return nowMin()>=s-10&&nowMin()<s+60;});
   const dayS=Q.sessions(today());
   const aforoNow = nowSes.length
-    ? Math.round(nowSes.reduce((a,c)=>a+Q.taken(c.id,today()),0)/nowSes.reduce((a,c)=>a+c.cap,0)*100) : null;
+    ? Math.round(nowSes.reduce((a,c)=>a+Q.taken(c.id,today()),0)/nowSes.reduce((a,c)=>a+capD(c,today()),0)*100) : null;
   const aforoDay = dayS.length
-    ? Math.round(dayS.reduce((a,c)=>a+Q.taken(c.id,today()),0)/dayS.reduce((a,c)=>a+c.cap,0)*100) : 0;
+    ? Math.round(dayS.reduce((a,c)=>a+Q.taken(c.id,today()),0)/dayS.reduce((a,c)=>a+capD(c,today()),0)*100) : 0;
 
   /* hero -------------------------------------------------- */
   let h='<section class="hero"><div class="hero-in"><div class="hero-l">'+
@@ -2437,8 +2447,8 @@ V.inicio=function(u){
          '<p class="eyebrow" style="margin-bottom:6px">Tu próxima hora · '+esc(cd)+'</p>'+
          '<div style="font-size:21px;font-weight:800;letter-spacing:-.025em">'+esc(cl.coach)+'</div>'+
          '<div class="tiny mut" style="margin-top:5px">Bloque de 60 minutos · '+C.KCAL_H+' kcal aprox.</div>'+
-         '<div class="slot-cap" style="margin-top:10px">'+meterBar(taken/cl.cap*100)+
-           '<span>'+taken+'/'+cl.cap+'</span></div>'+
+         '<div class="slot-cap" style="margin-top:10px">'+meterBar(taken/capD(cl,nb.date)*100)+
+           '<span>'+taken+'/'+capD(cl,nb.date)+'</span></div>'+
        '</div>'+
        '<div style="flex:none;display:flex;flex-direction:column;gap:7px">'+
          '<button class="btn btn-gh btn-sm" data-act="cancel" data-c="'+cl.id+'" data-d="'+nb.date+'">Cancelar</button>'+
@@ -2465,7 +2475,7 @@ V.inicio=function(u){
         '<div class="d">'+esc(fmtD(b.date))+'</div></div>'+
         '<div class="slot-m"><div class="slot-n">'+esc(cl.coach)+
           (b.st==='espera'?' <span class="pill p-warn">En espera</span>':'')+'</div>'+
-        '<div class="slot-c">Bloque de 60 min · '+tk+'/'+cl.cap+' cupos</div></div>'+
+        '<div class="slot-c">Bloque de 60 min · '+tk+'/'+capD(cl,b.date)+' cupos</div></div>'+
         '<div class="slot-a"><button class="btn btn-gh btn-xs" data-act="cancel" data-c="'+cl.id+
           '" data-d="'+b.date+'">Cancelar</button></div></div>';
     }).join('')+'</div>';
@@ -2594,7 +2604,7 @@ V.reservar=function(u){
     const dt=addD(d);
     Q.sessions(dt).forEach(c=>{
       if(!hist[c.id])hist[c.id]={s:0,c:0};
-      hist[c.id].s+=Q.taken(c.id,dt); hist[c.id].c+=c.cap;
+      hist[c.id].s+=Q.taken(c.id,dt); hist[c.id].c+=capD(c,dt);
     });
   }
   function habito(cid){
@@ -2610,7 +2620,7 @@ V.reservar=function(u){
     const ss=Q.sessions(d); let libres=0,cap=0,mias=0,abiertos=0;
     ss.forEach(c=>{
       if(Q.blocked(c.id,d))return;              /* hora apartada por el club */
-      abiertos++; cap+=c.cap; libres+=Math.max(0,c.cap-Q.taken(c.id,d));
+      abiertos++; cap+=capD(c,d); libres+=Math.max(0,capD(c,d)-Q.taken(c.id,d));
       if(Q.booking(m.id,c.id,d))mias++; });
     return {n:abiertos,libres,cap,mias};
   }
@@ -2727,7 +2737,7 @@ V.reservar=function(u){
         if(!c){ grid+='<div class="wk-c wk-off"></div>'; return; }
         if(filt!=='todos'&&c.coach!==filt){
           grid+='<div class="wk-c wk-dim"><div class="wk-n">'+esc(c.coach.split(' ')[0])+'</div></div>';return;}
-        const tk=Q.taken(c.id,d), free=Math.max(0,c.cap-tk), pct=clamp(tk/c.cap*100,0,100);
+        const tk=Q.taken(c.id,d), free=Math.max(0,capD(c,d)-tk), pct=clamp(tk/capD(c,d)*100,0,100);
         const mine=Q.booking(m.id,c.id,d), past=V.isPast(c,d);
         const bloqW=Q.blocked(c.id,d);
         let st='wk-free', lbl=free+(free===1?' libre':' libres');
@@ -2792,7 +2802,7 @@ V.reservar=function(u){
     shown.forEach(c=>{
       const f = t2m(c.time)<780 ? 'Mañana' : 'Tarde y noche';
       if(f!==franja){ franja=f; h+='<div class="rz-sec">'+esc(f)+'</div>'; }
-      const tk=Q.taken(c.id,sel), free=c.cap-tk, pct=tk/c.cap*100;
+      const tk=Q.taken(c.id,sel), free=capD(c,sel)-tk, pct=tk/capD(c,sel)*100;
       const wait=Q.waiting(c.id,sel);
       const mine=Q.booking(m.id,c.id,sel);
       const past=V.isPast(c,sel);
@@ -2817,7 +2827,7 @@ V.reservar=function(u){
           '<div class="rz-note">'+(bloqD?'El club apartó esta hora':esc(habito(c.id))+
             (wait?' · <span style="color:var(--warn)">'+wait+' en espera</span>':''))+'</div>'+
           (bloqD?'':'<div class="rz-cap">'+meterBar(pct,pct>=100?'bad':pct>=80?'warn':'')+
-            '<span>'+(free>0?free+' libre'+(free===1?'':'s')+' de '+c.cap:'Completa')+'</span></div>')+'</div>'+
+            '<span>'+(free>0?free+' libre'+(free===1?'':'s')+' de '+capD(c,sel):'Completa')+'</span></div>')+'</div>'+
         '<div class="rz-a">'+act+'</div></div>';
     });
     h+='</div>';
@@ -3456,11 +3466,11 @@ V.panel=function(){
   const todaySes=Q.sessions(today());
   const todayAtt=DBX.db.bookings.filter(b=>b.date===today()&&b.st==='asistio').length;
   const todayBk=todaySes.reduce((a,c)=>a+Q.taken(c.id,today()),0);
-  const todayCap=todaySes.reduce((a,c)=>a+c.cap,0);
+  const todayCap=todaySes.reduce((a,c)=>a+capD(c,today()),0);
 
   /* ocupación media 28 días */
   let oSum=0,oCap=0;
-  for(let d=-27;d<=0;d++){const dt=addD(d);Q.sessions(dt).forEach(c=>{oSum+=Q.taken(c.id,dt);oCap+=c.cap;});}
+  for(let d=-27;d<=0;d++){const dt=addD(d);Q.sessions(dt).forEach(c=>{oSum+=Q.taken(c.id,dt);oCap+=capD(c,dt);});}
   const occ=Math.round(oSum/Math.max(1,oCap)*100);
 
   /* asistencia por semana */
@@ -3479,7 +3489,7 @@ V.panel=function(){
   const byCoach={};
   DBX.db.classes.forEach(c=>{if(!byCoach[c.coach])byCoach[c.coach]={cap:0,took:0,n:0};});
   for(let d=-27;d<=0;d++){const dt=addD(d);Q.sessions(dt).forEach(c=>{
-    byCoach[c.coach].cap+=c.cap;byCoach[c.coach].took+=Q.taken(c.id,dt);byCoach[c.coach].n++;});}
+    byCoach[c.coach].cap+=capD(c,dt);byCoach[c.coach].took+=Q.taken(c.id,dt);byCoach[c.coach].n++;});}
   const perf=Object.keys(byCoach).map(k=>({k,...byCoach[k],pct:byCoach[k].took/Math.max(1,byCoach[k].cap)*100}))
     .sort((a,b)=>b.pct-a.pct);
 
@@ -3858,7 +3868,7 @@ V.hoy=function(){
     const dt=parseYmd(d), ss=Q.sessions(d);
     let libres=0, apuntados=0;
     ss.forEach(c=>{ if(Q.blocked(c.id,d))return;
-      libres+=Math.max(0,c.cap-Q.taken(c.id,d));
+      libres+=Math.max(0,capD(c,d)-Q.taken(c.id,d));
       apuntados+=Q.roster(c.id,d).filter(x=>x.st!=='espera').length; });
     days+='<button class="rz-day'+(d===sel?' on':'')+(ss.length?'':' off')+'" data-day="'+d+'">'+
       '<div class="rz-dw">'+(d===hoyY?'Hoy':DOW[dt.getDay()])+'</div>'+
@@ -3885,7 +3895,7 @@ V.hoy=function(){
     const roster=Q.roster(c.id,sel);
     const tk=Q.taken(c.id,sel);
     const inRoom=roster.filter(b=>b.st==='asistio').length;
-    const libres=Math.max(0,c.cap-tk);
+    const libres=Math.max(0,capD(c,sel)-tk);
 
     h+='<div class="card'+(bloq?' ag-bloq':'')+'" data-ancla="a'+esc(c.id)+'"><div class="ag-h">'+
       '<span class="ag-hora"><b>'+esc(h12p(c.time).h)+'</b>'+
@@ -3893,7 +3903,7 @@ V.hoy=function(){
       '<span class="ag-quien"><b>'+esc(c.coach)+'</b>'+
         '<i>bloque de 60 min</i></span>'+
       '<span class="ag-cupos">'+(bloq?'<span class="pill p-warn">Bloqueada</span>'
-        :tk+'/'+c.cap+' cupos<br>'+libres+' libre'+(libres===1?'':'s'))+'</span>'+
+        :tk+'/'+capD(c,sel)+' cupos<br>'+libres+' libre'+(libres===1?'':'s'))+'</span>'+
       '</div>';
 
     if(bloq){
@@ -6741,7 +6751,7 @@ document.addEventListener('click',e=>{
     /* si no quedan sitios, esto es ponerse en la cola: eso lo decide y
        lo ordena el club, que es quien sabe quién llegó antes */
     const cl0=Q.cls(cid);
-    if(cl0 && (cl0.cap - Q.taken(cid,date))<=0){
+    if(cl0 && (capD(cl0,date) - Q.taken(cid,date))<=0){
       (async()=>{
         let r; try{ r=await window.CFNET.rpc('cf_esperar',
           {p_token:(window.CFNET.ses||{}).token,p_bloque:cid,p_fecha:date}); }
@@ -6807,7 +6817,7 @@ document.addEventListener('click',e=>{
   /* ── apuntar a un socio del padrón, también si la hora ya pasó ── */
   if(act==='addsoc'){
     const cl=Q.cls(cid);
-    const libres=Math.max(0,cl.cap-Q.taken(cid,date));
+    const libres=Math.max(0,capD(cl,date)-Q.taken(cid,date));
     const pas=Q.pasada(cid,date);
     const mesIni=date.slice(0,8)+'01';
     const base=DBX.db.members.filter(m=>!m.demo).map(m=>{
@@ -6841,7 +6851,7 @@ document.addEventListener('click',e=>{
 
     modal({title:'Añadir socio',sub:'Las '+h12(cl.time)+' del '+fmtDL(date)+' · '+cl.coach,
       body:'<div class="grid" style="gap:11px">'+
-        '<p class="tiny mut" style="margin:0;line-height:1.6">Quedan <b>'+libres+'</b> de los '+cl.cap+
+        '<p class="tiny mut" style="margin:0;line-height:1.6">Quedan <b>'+libres+'</b> de los '+capD(cl,date)+
           ' cupos de la hora.'+(pas?' Esa hora ya pasó: quien apuntes entra con la asistencia marcada.'
           :' Entra confirmado, sin pasar por lista de espera.')+'</p>'+
         '<div class="fld"><input class="inp" id="skQ" maxlength="40" autocomplete="off" '+
@@ -6913,14 +6923,14 @@ document.addEventListener('click',e=>{
     const quien=b.inv||(Q.member(b.m)||{}).name||'esta reserva';
     const cl=Q.cls(b.c);
     const opciones=Q.sessions(b.date).filter(x=>x.id!==b.c).map(x=>{
-      const libre=x.cap-Q.taken(x.id,b.date);
+      const libre=capD(x,b.date)-Q.taken(x.id,b.date);
       const bl=Q.blocked(x.id,b.date);
       const ya=b.m!=='_inv'&&Q.booking(b.m,x.id,b.date);
       const no=bl?'Bloqueada':libre<=0?'Sin cupos':ya?'Ya tiene reserva aquí':'';
       return '<button class="mv'+(no?' off':'')+'"'+(no?' disabled':' data-mv="'+x.id+'"')+'>'+
         '<span class="mv-h">'+esc(h12(x.time))+'</span>'+
         '<span class="mv-m"><b>'+esc(x.coach)+'</b><span class="tiny dim">'+
-          (no||libre+' de '+x.cap+' cupos libres')+'</span></span></button>';
+          (no||libre+' de '+capD(x,b.date)+' cupos libres')+'</span></span></button>';
     }).join('');
     modal({title:'Mover a otra hora',sub:quien+' · '+fmtDL(b.date)+' a las '+h12(cl.time),
       body:'<div class="mv-l">'+(opciones||'<p class="tiny dim">No hay otra hora ese día.</p>')+'</div>',
