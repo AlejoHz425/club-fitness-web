@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202612071215';</script>
+<script>var CF_VERSION = '202612071930';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -1102,7 +1102,7 @@ function sumaMeses(d,n){const x=new Date(d),dia=x.getDate();
 function tocaRenovar(m){ return !!(m&&m.ciclo&&m.ciclo.cerrado&&!m.ciclo.cola); }
 function porQueSeAcabo(m){
   const c=m&&m.ciclo; if(!c||!c.cerrado) return '';
-  return c.motivo==='sin_sesiones' ? 'Sin sesiones' : 'Plan cumplido';
+  return 'Plan vencido';
 }
 /* se mantiene el nombre viejo: lo usan las pantallas del socio */
 function sinSesiones(m){
@@ -1121,7 +1121,7 @@ function sesCola(m){
 function sesLinea(m){
   const c=m&&m.ciclo; if(!c) return '';
   const cerr=!!c.cerrado, demas=+c.demas||0;
-  const txt = c.clases==null ? (cerr?'plan cumplido':'')
+  const txt = c.clases==null ? (cerr?'plan vencido':'')
             : (+c.usadas||0)+' de '+(+c.clases)+' sesiones';
   if(!txt) return '';
   const porVenir=+c.apartadas||0;
@@ -1132,10 +1132,7 @@ function sesLinea(m){
     /* de esas, las que todavía no ha hecho: están apartadas */
     (porVenir>0?' <span class="dim">('+porVenir+' por venir)</span>':'')+
     (nuevas!=null?' <span class="dim">+ '+nuevas+' sesiones de renovación</span>':'')+'</div>';
-  if(nuevas!=null) return h;
-  /* las que tomó con el plan ya cerrado: es lo que hay que cobrarle */
-  if(cerr&&demas>0) h+='<div class="tiny" style="margin-top:1px;color:var(--warn)">'+
-    'y '+demas+' clase'+(demas===1?'':'s')+' de más</div>';
+  /* ya no se muestran «clases de más»: el club no deja reservar fuera del plan */
   return h;
 }
 /* Hasta cuándo pagó, en palabras. Sin fecha NO es «vencida»: es un dato
@@ -2036,9 +2033,13 @@ const A={
     if(clash) return {ok:false,msg:'Ya tienes otra reserva a las '+h12(cl.time)};
     /* el cupo del plan, contado dentro del mes del socio */
     const ci=Q.ciclo(mid);
-    if(ci && ci.clases!=null && (ci.usadas||0) >= ci.clases)
+    if(ci && ci.clases!=null && (ci.usadas||0) >= ci.clases && !ci.cola)
       return {ok:false,msg:'Ya usaste las '+ci.clases+' horas de tu mes. '+
         'Tu mes cierra el '+fmtD(ci.fin)+': renueva en el club'};
+    /* tampoco una fecha que cae después del fin de su plan, salvo renovación pagada */
+    if(ci && ci.fin && !ci.auto && !ci.cola && date>=ci.fin)
+      return {ok:false,msg:'Esa fecha ya está fuera de tu plan (cubre hasta el '+
+        fmtD(ymd(addDays(parseYmd(ci.fin),-1)))+'). Renueva en el club para reservar desde ese día.'};
     if(capD(cl,date)-Q.taken(cid,date)<=0)
       return {ok:false,msg:'Esa hora está llena: elige otra o mira si se libera'};
     DBX.db.bookings.push({id:uid('b'),m:mid,c:cid,date,st:'confirmada',at:date+'T'+cl.time});
