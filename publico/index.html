@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202612142100';</script>
+<script>var CF_VERSION = '202612151445';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -2184,8 +2184,10 @@ const A={
   toggleFreeze(mid){
     const m=Q.member(mid);m.frozen=!m.frozen;DBX.save();
     /* los 5 nombres siempre: con 3 el servidor no sabia a cual llamar */
+    /* los 6 nombres: hay dos versiones de cf_membresia en el club y con 5
+       el servidor no sabía a cuál llamar (respondía 300 y no congelaba) */
     NET.empujar('cf_membresia',{p_ref:mid,p_accion:'congelar',
-      p_plan:null,p_meses:null});
+      p_plan:null,p_meses:null,p_desde:null});
     return m.frozen;
   },
   renew(mid,months,planK,desde){
