@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202612071930';</script>
+<script>var CF_VERSION = '202612142030';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -5281,6 +5281,25 @@ M.member=function(mid){
           '<button class="btn btn-gh btn-sm" data-mact="renew">Renovar</button>'+
           '<button class="btn btn-gh btn-sm" data-mact="freeze">'+(m.frozen?'Reactivar':'Congelar')+'</button>'+
         '</div></div></div></div>'+
+      (function(){
+        /* registro de las fechas en que vino, por mes (lo más nuevo arriba) */
+        const dias=att.map(b=>b.date).filter((d,i,a)=>a.indexOf(d)===i).sort().reverse();
+        if(!dias.length) return '<div><p class="eyebrow" style="margin-bottom:10px">Asistencias</p>'+
+          '<div class="card"><div class="empty"><p>Todavía no tiene asistencias registradas</p></div></div></div>';
+        const MESES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+        const porMes={}; dias.forEach(d=>{(porMes[d.slice(0,7)]=porMes[d.slice(0,7)]||[]).push(d);});
+        return '<div><p class="eyebrow" style="margin-bottom:10px">Asistencias · '+dias.length+' días</p>'+
+          '<div class="card" style="overflow:hidden">'+Object.keys(porMes).sort().reverse().map(k=>{
+            const p=parseYmd(k+'-01'), l=porMes[k];
+            return '<div style="padding:12px 14px;border-top:1px solid var(--line)">'+
+              '<div class="row btw" style="margin-bottom:8px"><b class="tiny" style="text-transform:capitalize">'+
+                MESES[p.getMonth()]+' '+p.getFullYear()+'</b><span class="tiny dim">'+l.length+' día'+(l.length===1?'':'s')+'</span></div>'+
+              '<div class="row" style="gap:6px;flex-wrap:wrap">'+l.slice().sort().map(d=>{
+                const x=parseYmd(d);
+                return '<span class="pill p-ok" style="text-transform:none;letter-spacing:0">'+DOW[x.getDay()]+' '+x.getDate()+'</span>';
+              }).join('')+'</div></div>';
+          }).join('')+'</div></div>';
+      })()+
       '<div><p class="eyebrow" style="margin-bottom:10px">Últimas reservas</p>'+
       (last.length?'<div class="tbl-wrap"><table style="min-width:0"><tbody>'+last.map(b=>{
         const c=Q.cls(b.c);
@@ -5630,7 +5649,7 @@ M.renew=function(mid){
         const d={1:0,3:.05,6:.10,12:.15}[n]||0;
         $('#rnTot',ov).textContent=PEN(Math.round(p*n*(1-d)));
       };
-      $('#rnPlan',ov).onchange=calc;$('#rnM',ov).onchange=calc;calc();
+      $('#rnPlan',ov).onchange=()=>{calc(); if(typeof pintaDia==='function') pintaDia();};$('#rnM',ov).onchange=calc;calc();
 
       /* ── la clase del propio día ──
          Si ya entrenó el día en que empieza el plan nuevo, hay que
@@ -5638,11 +5657,21 @@ M.renew=function(mid){
          después de pagar. Por defecto, del mes que termina, que es lo
          que pasa casi siempre. */
       let cuentaEseDia=false;
+      /* Regla del club (14-dic-2026): en los planes de 1 mes (12 o 24
+         sesiones) la renovación empieza el día de pago y la clase de ese
+         día ya es la primera del plan nuevo. No se pregunta. */
+      const esMensual=()=>(plan($('#rnPlan',ov).value).meses||1)===1;
       function pintaDia(){
         const caja=$('#rnDia',ov); if(!caja)return;
         const n=hechasEseDia();
         const d=$('#rnIni',ov).value||iniProp;
         if(!n){ caja.innerHTML=''; return; }
+        if(esMensual()){
+          caja.innerHTML='<div class="card card-pad" style="background:var(--bg2)"><div class="tiny" style="line-height:1.6">'+
+            esc(m.name.split(' ')[0])+' ya entrenó el '+esc(fmtDL(d))+'. En los planes de 1 mes, '+
+            '<b>esa clase es la primera de la renovación</b>: su plan nuevo empieza ese día.</div></div>';
+          return;
+        }
         caja.innerHTML='<div class="card card-pad" style="background:var(--warnd)">'+
           '<div class="tiny" style="color:#F5D08A;line-height:1.6;margin-bottom:10px">'+
             esc(m.name.split(' ')[0])+' ya entrenó <b>'+n+(n===1?' vez':' veces')+'</b> el '+
@@ -5671,7 +5700,7 @@ M.renew=function(mid){
         let d=$('#rnIni',ov).value||null;
         /* si la clase de ese día es del mes que termina, el nuevo arranca
            al día siguiente: así no se le come una sesión */
-        if(d && hechasEseDia() && !cuentaEseDia)
+        if(d && hechasEseDia() && !cuentaEseDia && !esMensual())
           d=window.CF.ymd(window.CF.addDays(window.CF.parseYmd(d),1));
         const end=A.renew(mid,+$('#rnM',ov).value,m.plan,d);
         closeModal();
