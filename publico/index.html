@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202612151445';</script>
+<script>var CF_VERSION = '202612151530';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -5277,7 +5277,8 @@ M.member=function(mid){
       '<div class="card card-pad"><div class="row btw" style="gap:12px;flex-wrap:wrap">'+
         '<div><div style="font-size:15px;font-weight:800">'+esc(plan(m.plan).n)+' · '+PEN(plan(m.plan).price)+'/mes</div>'+
         '<div class="tiny dim" style="margin-top:2px">'+esc(
-          (m.ciclo&&m.ciclo.auto)?'Se renueva solo: no hay que cobrarle cada mes'
+          (m.frozen&&m.ciclo&&m.ciclo.congeladoDesde)?'Congelado desde el '+fmtDL(m.ciclo.congeladoDesde)+': sus días no corren · hoy vence el '+fmtDL(m.planEnd)
+          : (m.ciclo&&m.ciclo.auto)?'Se renueva solo: no hay que cobrarle cada mes'
           : !m.planEnd?'Falta anotar hasta cuándo pagó'
           : dEnd<0?'Venció hace '+(-dEnd)+' días · '+fmtDL(m.planEnd)
                   :'Vence en '+dEnd+' días · '+fmtDL(m.planEnd))+'</div></div>'+
@@ -5331,7 +5332,7 @@ M.member=function(mid){
         const a=b.getAttribute('data-mact');
         if(a==='renew'){closeModal();M.renew(mid);}
         if(a==='freeze'){const f=A.toggleFreeze(mid);closeModal();
-          toast(f?'Membresía congelada':'Membresía reactivada','ok');window.CFR.render();}
+          toast(f?'Membresía congelada: sus días dejan de correr':'Membresía reactivada: su plan se alarga los días que estuvo congelado','ok');window.CFR.render();}
         if(a==='wa'){closeModal();M.wa(mid);}
         if(a==='measure'){closeModal();M.measure(mid);}
         if(a==='pinreset'){closeModal();M.pinreset(mid);}
