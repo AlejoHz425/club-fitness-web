@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202612142045';</script>
+<script>var CF_VERSION = '202612142100';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -3775,6 +3775,7 @@ V.socios=function(){
             ? '<button class="btn btn-gh btn-xs" data-act="norepe" data-k="'+esc(parDe[m.id].clave)+'">Son distintas</button>'
             : '')+
           '<button class="btn btn-gh btn-xs" data-act="member" data-m="'+m.id+'">Ficha</button>'+
+          '<button class="btn btn-gh btn-xs" data-act="sesiones" data-m="'+m.id+'">Sesiones</button>'+
           '<button class="btn btn-gh btn-xs" data-act="pinreset" data-m="'+m.id+'" '+
             'title="Ver o cambiar su PIN">PIN</button>'+
           '<button class="btn btn-gh btn-xs" data-act="wa" data-m="'+m.id+'">'+ic('wa',12)+'</button>'+
@@ -5348,6 +5349,78 @@ function edadDe(m){
   if(h.getMonth()<b.getMonth()||(h.getMonth()===b.getMonth()&&h.getDate()<b.getDate()))a--;
   return a;
 }
+/* ─── todas las sesiones de un socio, tal como las tiene el club ─── */
+M.sesiones=function(mid){
+  const m=Q.member(mid); if(!m)return;
+  const MES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+  const DS=['dom','lun','mar','mié','jue','vie','sáb'];
+  const f=d=>{const x=parseYmd(d); return DS[x.getDay()]+' '+x.getDate()+' '+MES[x.getMonth()].slice(0,3);};
+  const h=t=>t?h12(t):'sin hora';
+  modal({wide:true,title:'Sesiones de '+m.name.split(' ')[0],sub:m.name,
+    body:'<div id="sesBox"><div class="empty" style="padding:26px"><p>Cargando lo que tiene el club…</p></div></div>',
+    foot:'<button class="btn btn-pri" data-close>Cerrar</button>',
+    onMount(ov){
+      ov.querySelector('[data-close]').onclick=closeModal;
+      const caja=ov.querySelector('#sesBox');
+      const N=window.CFNET;
+      if(!N||!N.ses||!N.ses.token){ caja.innerHTML='<div class="empty"><p>Vuelve a entrar para ver esto.</p></div>'; return; }
+      N.rpc('cf_sesiones',{p_token:N.ses.token,p_ref:mid}).then(r=>{
+        if(!r||!r.ok){ caja.innerHTML='<div class="empty"><p>'+esc((r&&r.msg)||'No se pudo cargar')+'</p></div>'; return; }
+        const c=r.ciclo||{}, res=r.reservas||[];
+        const fin=c.fin?ymd(addDays(parseYmd(c.fin),-1)):null;
+        /* resumen del plan */
+        const estado=c.cola?'Renovación pagada en espera'
+          : c.cerrado?(c.motivo==='sin_sesiones'?'Plan vencido: usó todas sus sesiones':'Plan vencido: llegó a su fecha')
+          : c.motivo==='sin_empezar'?'Plan pagado: aún no empieza'
+          : 'Plan vigente';
+        let H='<div class="stack" style="gap:16px">'+
+          '<div class="card card-pad"><div class="row btw" style="gap:12px;flex-wrap:wrap">'+
+            '<div><div style="font-size:15px;font-weight:800">'+esc(r.plan||'Sin plan')+(r.clases?' · '+r.clases+' sesiones':'')+'</div>'+
+            '<div class="tiny dim" style="margin-top:3px">'+(c.ini&&fin?'Del '+esc(fmtDL(c.ini))+' al '+esc(fmtDL(fin)):'Sin periodo')+'</div></div>'+
+            '<div style="text-align:right"><div class="num" style="font-size:30px;line-height:1">'+(c.usadas!=null?c.usadas:'—')+
+              (c.clases!=null?'<span class="tiny dim" style="-webkit-text-fill-color:var(--dim)"> / '+c.clases+'</span>':'')+'</div>'+
+            '<div class="tiny '+(c.cerrado&&!c.cola?'':'dim')+'" style="margin-top:3px'+(c.cerrado&&!c.cola?';color:var(--bad);font-weight:700':'')+'">'+esc(estado)+'</div></div>'+
+          '</div></div>';
+        /* asistencias por mes */
+        const asis=res.filter(x=>x.estado==='asistio');
+        const porMes={}; asis.forEach(x=>{(porMes[x.fecha.slice(0,7)]=porMes[x.fecha.slice(0,7)]||[]).push(x);});
+        H+='<div><p class="eyebrow" style="margin-bottom:10px">Asistió · '+asis.length+'</p>'+
+          (asis.length?'<div class="card" style="overflow:hidden">'+Object.keys(porMes).sort().reverse().map(k=>{
+            const p=parseYmd(k+'-01'), l=porMes[k];
+            return '<div style="padding:12px 14px;border-top:1px solid var(--line)">'+
+              '<div class="row btw" style="margin-bottom:8px"><b class="tiny" style="text-transform:capitalize">'+MES[p.getMonth()]+' '+p.getFullYear()+'</b>'+
+              '<span class="tiny dim">'+l.length+'</span></div>'+
+              '<div class="row" style="gap:6px;flex-wrap:wrap">'+l.map(x=>
+                '<span class="pill p-ok" style="text-transform:none;letter-spacing:0">'+esc(f(x.fecha))+(x.hora?' · '+esc(h(x.hora)):'')+'</span>').join('')+'</div></div>';
+          }).join('')+'</div>':'<div class="card"><div class="empty"><p>Sin asistencias registradas</p></div></div>')+'</div>';
+        /* reservadas que vienen */
+        const hoyY=today();
+        const vienen=res.filter(x=>x.estado==='confirmada'&&x.fecha>=hoyY);
+        if(vienen.length) H+='<div><p class="eyebrow" style="margin-bottom:10px">Reservadas · '+vienen.length+'</p>'+
+          '<div class="row" style="gap:6px;flex-wrap:wrap">'+vienen.map(x=>
+            '<span class="pill p-ch" style="text-transform:none;letter-spacing:0">'+esc(f(x.fecha))+' · '+esc(h(x.hora))+'</span>').join('')+'</div></div>';
+        /* canceladas: las que movió de hora, las que canceló y las que canceló el sistema */
+        const canc=res.filter(x=>x.estado==='cancelada');
+        const vinoEseDia=d=>res.some(y=>y.fecha===d&&(y.estado==='asistio'||y.estado==='confirmada'));
+        const sistema=canc.filter(x=>x.por==='sistema');
+        const movidas=canc.filter(x=>x.por!=='sistema'&&vinoEseDia(x.fecha));
+        const suyas=canc.filter(x=>x.por!=='sistema'&&!vinoEseDia(x.fecha));
+        const grupo=(t,sub,l)=>l.length?'<div style="padding:12px 14px;border-top:1px solid var(--line)">'+
+          '<div class="row btw" style="margin-bottom:8px"><b class="tiny">'+t+'</b><span class="tiny dim">'+sub+'</span></div>'+
+          '<div class="row" style="gap:6px;flex-wrap:wrap">'+l.map(x=>
+            '<span class="pill p-n" style="text-transform:none;letter-spacing:0">'+esc(f(x.fecha))+(x.hora?' · '+esc(h(x.hora)):'')+'</span>').join('')+'</div></div>':'';
+        if(canc.length) H+='<div><p class="eyebrow" style="margin-bottom:10px">Canceladas · '+canc.length+'</p>'+
+          '<div class="card" style="overflow:hidden">'+
+            grupo('Cambió de hora','ese día sí vino en otra hora',movidas)+
+            grupo('Canceló','no reprogramó',suyas)+
+            grupo('Canceló el sistema','su plan venció y no renovó',sistema)+
+          '</div></div>';
+        H+='</div>';
+        caja.innerHTML=H;
+      }).catch(()=>{ caja.innerHTML='<div class="empty"><p>Sin conexión: vuelve a intentarlo.</p></div>'; });
+    }});
+};
+
 M.sexEdad=function(mid){
   const m=Q.member(mid); if(!m)return;
   modal({title:'Edad y sexo',sub:m.name,
@@ -7259,6 +7332,7 @@ document.addEventListener('click',e=>{
   if(act==='newmember'){M.newmember();return;}
   if(act==='member'){M.member(mid);return;}
   if(act==='paciente'){M.paciente(mid);return;}
+  if(act==='sesiones'){M.sesiones(mid);return;}
   if(act==='sexedad'){M.sexEdad(mid);return;}
   if(act==='editsoc'){M.editar(mid);return;}
   if(act==='pinreset'){M.pinreset(mid);return;}
