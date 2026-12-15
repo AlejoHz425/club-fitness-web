@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202612151600';</script>
+<script>var CF_VERSION = '202612151615';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -5280,7 +5280,7 @@ M.member=function(mid){
       '<div class="card card-pad"><div class="row btw" style="gap:12px;flex-wrap:wrap">'+
         '<div><div style="font-size:15px;font-weight:800">'+esc(plan(m.plan).n)+' · '+PEN(plan(m.plan).price)+'/mes</div>'+
         '<div class="tiny dim" style="margin-top:2px">'+esc(
-          (m.frozen&&m.ciclo&&m.ciclo.congeladoHasta)?'Congelado 10 días: vuelve solo el '+fmtDL(m.ciclo.congeladoHasta)+' · su plan ya se corrió 10 días, vence el '+fmtDL(m.planEnd)
+          (m.frozen&&m.ciclo&&m.ciclo.congeladoHasta)?'Congelado '+(m.ciclo.congeladoDesde?daysBetween(m.ciclo.congeladoDesde,m.ciclo.congeladoHasta)+' días':'')+': vuelve solo el '+fmtDL(m.ciclo.congeladoHasta)+' · vence el '+fmtDL(m.planEnd)
           : (m.ciclo&&m.ciclo.auto)?'Se renueva solo: no hay que cobrarle cada mes'
           : !m.planEnd?'Falta anotar hasta cuándo pagó'
           : dEnd<0?'Venció hace '+(-dEnd)+' días · '+fmtDL(m.planEnd)
@@ -5334,9 +5334,11 @@ M.member=function(mid){
       ov.querySelectorAll('[data-mact]').forEach(b=>b.onclick=()=>{
         const a=b.getAttribute('data-mact');
         if(a==='renew'){closeModal();M.renew(mid);}
-        if(a==='freeze'&&!m.frozen&&!window.confirm('Congelar a '+m.name.split(' ')[0]+' por 10 días: no podrá reservar en esos días, su vencimiento se corre 10 días y se descongela solo. ¿Congelar?')) return;
+        /* días de congelamiento según el plan: 6 meses o más → 15; si no → 10 */
+        const dc=(plan(m.plan).meses||1)>=6?15:10;
+        if(a==='freeze'&&!m.frozen&&!window.confirm('Congelar a '+m.name.split(' ')[0]+' por '+dc+' días: no podrá reservar en esos días, su vencimiento se corre '+dc+' días y se descongela solo. ¿Congelar?')) return;
         if(a==='freeze'){const f=A.toggleFreeze(mid);closeModal();
-          toast(f?'Congelada 10 días: no reserva hasta que vuelva sola y su vencimiento se corre 10 días':'Membresía reactivada','ok');window.CFR.render();}
+          toast(f?'Congelada '+dc+' días: no reserva hasta que vuelva sola y su vencimiento se corre '+dc+' días':'Membresía reactivada','ok');window.CFR.render();}
         if(a==='wa'){closeModal();M.wa(mid);}
         if(a==='measure'){closeModal();M.measure(mid);}
         if(a==='pinreset'){closeModal();M.pinreset(mid);}
