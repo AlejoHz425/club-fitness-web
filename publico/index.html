@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202612142030';</script>
+<script>var CF_VERSION = '202612142045';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -3919,7 +3919,8 @@ V.hoy=function(){
      hora, quitar a alguien o bloquear sigue siendo cosa del club. */
   const marca = mando || !!(S.user && S.user.role==='nutri');
   const hoyY=today();
-  const wk=clamp(S.wk||0,-1,4);
+  /* hacia atrás, hasta donde llega el registro del club (unos 6 meses) */
+  const wk=clamp(S.wk||0,-24,4);
   const week=V.weekDays(wk);
   let sel=S.day;
   if(!sel||week.indexOf(sel)<0) sel = week.indexOf(hoyY)>=0 ? hoyY : week[0];
@@ -6957,7 +6958,8 @@ document.addEventListener('click',e=>{
   }
   if(g('data-rz')){S.seg.rz=g('data-rz');render();return;}
   if(g('data-wk')){
-    const lim = S.user&&S.user.role==='admin' ? [-1,4] : [0,1];
+    const rol = S.user&&S.user.role;
+    const lim = rol==='admin' ? [-24,4] : rol==='nutri' ? [-24,1] : [0,1];
     S.wk=clamp(+g('data-wk'),lim[0],lim[1]);
     const w=V.weekDays(S.wk);
     S.day = w.indexOf(today())>=0 ? today() : w[0];
