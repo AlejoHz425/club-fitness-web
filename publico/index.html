@@ -12,7 +12,10 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>var CF_VERSION = '202612151615';</script>
+<script>
+window.cfSinCancelar=function(ymd,hhmm){var p=String(ymd).split('-'),t=String(hhmm).split(':');var st=new Date(+p[0],+p[1]-1,+p[2],+t[0],+(t[1]||0)).getTime();return st-Date.now()<30*60000;};
+window.cfBtnCancelar=function(cid,ymd,hhmm,cls){return window.cfSinCancelar(ymd,hhmm)?'<span class="pill p-n" title="Falta menos de 30 minutos: si no vienes, se descuenta la sesión">Ya no se cancela</span>':'<button class="btn btn-gh '+cls+'" data-act="cancel" data-c="'+cid+'" data-d="'+ymd+'">Cancelar</button>';};
+var CF_VERSION = '202612172030';</script>
 <style>:root{color-scheme:dark}html,body{margin:0;height:100%}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -2056,6 +2059,9 @@ const A={
   cancel(mid,cid,date){
     const b=Q.booking(mid,cid,date); if(!b) return {ok:false,msg:'No tienes esta reserva'};
     if(!idDelClub(b.id)) return ESPERA;
+    /* a menos de 30 min de empezar el socio ya no la suelta: si no viene, pierde la sesión */
+    if(S.user&&S.user.role==='socio'&&b.st!=='espera'&&window.cfSinCancelar(date,Q.cls(cid).time))
+      return {ok:false,msg:'Ya no se puede cancelar: falta menos de 30 minutos para tu clase. Si no vienes, se descuenta la sesión.'};
     /* una sola vez al día: vale tanto para soltarla como para cambiarse */
     if(S.user&&S.user.role==='socio'&&!Q.puedeCambiar())
       return {ok:false,msg:Q.avisoCambio()};
@@ -2521,7 +2527,7 @@ V.inicio=function(u){
            '<span>'+taken+'/'+capD(cl,nb.date)+'</span></div>'+
        '</div>'+
        '<div style="flex:none;display:flex;flex-direction:column;gap:7px">'+
-         '<button class="btn btn-gh btn-sm" data-act="cancel" data-c="'+cl.id+'" data-d="'+nb.date+'">Cancelar</button>'+
+         window.cfBtnCancelar(cl.id,nb.date,cl.time,'btn-sm')+
        '</div>'+
       '</div></div>';
   } else {
@@ -2546,8 +2552,8 @@ V.inicio=function(u){
         '<div class="slot-m"><div class="slot-n">'+esc(cl.coach)+
           (b.st==='espera'?' <span class="pill p-warn">En espera</span>':'')+'</div>'+
         '<div class="slot-c">Bloque de 60 min · '+tk+'/'+capD(cl,b.date)+' cupos</div></div>'+
-        '<div class="slot-a"><button class="btn btn-gh btn-xs" data-act="cancel" data-c="'+cl.id+
-          '" data-d="'+b.date+'">Cancelar</button></div></div>';
+        '<div class="slot-a">'+(b.st==='espera'?'<button class="btn btn-gh btn-xs" data-act="cancel" data-c="'+cl.id+
+          '" data-d="'+b.date+'">Salir</button>':window.cfBtnCancelar(cl.id,b.date,cl.time,'btn-xs'))+'</div></div>';
     }).join('')+'</div>';
   } else {
     h+='<div class="card"><div class="empty"><p>Semana libre. Reserva al menos 3 horas para no perder la racha.</p></div></div>';
@@ -2887,7 +2893,7 @@ V.reservar=function(u){
         (mine.puesto?' · puesto '+mine.puesto:'')+'</span>'+
         '<button class="btn btn-gh btn-xs" data-act="cancel" data-c="'+c.id+'" data-d="'+sel+'">Salir</button>';
       else if(mine) act='<span class="pill p-ok">'+ic('check',11)+' Reservada</span>'+
-        '<button class="btn btn-gh btn-xs" data-act="cancel" data-c="'+c.id+'" data-d="'+sel+'">Cancelar</button>';
+        window.cfBtnCancelar(c.id,sel,c.time,'btn-xs');
       else if(free>0) act='<button class="btn btn-pri btn-sm" data-act="book" data-c="'+c.id+'" data-d="'+sel+'">Reservar</button>';
       else act='<button class="btn btn-gh btn-sm" data-act="book" data-c="'+c.id+'" data-d="'+sel+'">Lista de espera</button>';
       h+='<div class="rz-b sheen'+(mine?' mine':'')+(past?' past':'')+(free<=0&&!mine?' full':'')+'"'+
